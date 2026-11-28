@@ -3,14 +3,14 @@
 ## 📱 Tests rapides
 
 ### Android Chrome
-1. Ouvre https://arkyl.site sur Chrome Android
+1. Ouvre https://arkyl-galerie.vercel.app sur Chrome Android
 2. Attends 3-5 secondes
 3. **Le bouton "Installer l'app" doit apparaître** à côté du bouton "Rafraîchir"
 4. Clique → popup d'installation native → "Installer"
 5. Vérifie que l'icône ARKYL apparaît sur ton écran d'accueil
 
 ### iPhone (iOS Safari)
-1. Ouvre https://arkyl.site sur Safari iOS
+1. Ouvre https://arkyl-galerie.vercel.app sur Safari iOS
 2. Le bouton ne s'affichera **pas** (limitation iOS)
 3. Alternative manuelle : Partage → "Sur l'écran d'accueil"
 4. L'app s'ajoute quand même
@@ -42,9 +42,9 @@ Ouvre la **console du navigateur** (F12) et cherche ces logs :
 
 | Élément | Vérification |
 |--------|-------------|
-| manifest.json | ✅ Accessible à `arkyl.site/manifest.json` |
-| service-worker.js | ✅ Accessible à `arkyl.site/service-worker.js` |
-| Domaine HTTPS | ✅ arkyl.site doit être en HTTPS (pas HTTP) |
+| manifest.json | ✅ Accessible à `arkyl-galerie.vercel.app/manifest.json` |
+| service-worker.js | ✅ Accessible à `arkyl-galerie.vercel.app/service-worker.js` |
+| Domaine HTTPS | ✅ arkyl-galerie.vercel.app doit être en HTTPS (pas HTTP) |
 | Meta tags PWA | ✅ Présent dans `<head>` (manifest, apple-mobile-web-app-*) |
 | index.html | ✅ Contient le bouton `#pwaInstallBtn` |
 | app.js | ✅ Contient `initPWASystem()` IIFE |
@@ -72,7 +72,7 @@ Ouvre la **console du navigateur** (F12) et cherche ces logs :
 ### ❌ Le bouton n'apparaît pas du tout
 
 **Cause probables :**
-1. Site pas en HTTPS → ✅ Vérifier que arkyl.site est HTTPS
+1. Site pas en HTTPS → ✅ Vérifier que arkyl-galerie.vercel.app est HTTPS
 2. Service Worker pas actif → ✅ Voir onglet "Service Workers" DevTools
 3. Manifest invalide → ✅ DevTools → Application → Manifest (doit être tous verts)
 
@@ -108,7 +108,7 @@ L'utilisateur a cliqué le bouton avant que beforeinstallprompt arrive. Pas grav
 
 ## 📊 Analyse rapide sur mobile
 
-1. Ouvre arkyl.site → F12 (DevTools mobile)
+1. Ouvre arkyl-galerie.vercel.app → F12 (DevTools mobile)
 2. Console → copie-colle ceci :
 
 ```javascript

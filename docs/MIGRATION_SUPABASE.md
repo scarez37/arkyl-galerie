@@ -81,8 +81,8 @@ Dans les **variables d'environnement** du service web :
 | `SUPABASE_DB_URL` | l'adresse « Session pooler » de l'étape 2 | ✅ |
 | `AUTH_SECRET` | une chaîne aléatoire de 32+ caractères. Pour en générer une : `openssl rand -hex 32` (ou un gestionnaire de mots de passe) | ✅ |
 | `ADMIN_EMAILS` | votre/vos e-mail(s) Google administrateur(s), séparés par des virgules | ✅ |
-| `APP_URL` | l'adresse publique du site, ex. `https://arkyl.site` | recommandé |
-| `ALLOWED_ORIGINS` | ex. `https://arkyl.site,https://www.arkyl.site` | recommandé |
+| `APP_URL` | l'adresse publique du site, ex. `https://arkyl-galerie.vercel.app` | recommandé |
+| `ALLOWED_ORIGINS` | ex. `https://arkyl-galerie.vercel.app` | recommandé |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | vos clés Stripe | ✅ (voir `docs/CORRECTIONS_SECURITE.md`, section 7) |
 | `GOOGLE_CLIENT_ID` | seulement si vous changez de client Google | non |
 

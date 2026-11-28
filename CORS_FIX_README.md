@@ -140,7 +140,7 @@ const API_BASE = 'https://cors-anywhere.herokuapp.com/https://arkyl-galerie-nvwn
 | Option | Avantages | Inconvénients |
 |--------|-----------|--------------|
 | **Corriger PHP** | ✅ Permanent, rapide, sûr | ❌ Doit modifier le backend |
-| **Proxy local** | ✅ Pas de dépendances externes | ❌ Doit être sur arkyl.site |
+| **Proxy local** | ✅ Pas de dépendances externes | ❌ Doit être sur arkyl-galerie.vercel.app |
 | **cors-anywhere** | ✅ Aucune modif backend | ❌ Lent, service tiers, limité |
 
 **Je recommande : Corriger le PHP directement ! 🎯**

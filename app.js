@@ -846,8 +846,8 @@ function safeUrl(value) {
                             loginBtn,
                             {
                                 theme: 'outline',
-                                size: 'small',
-                                text: 'signin_with',
+                                size: 'medium',
+                                text: 'signin',
                                 shape: 'pill',
                                 logo_alignment: 'left',
                                 width: 150

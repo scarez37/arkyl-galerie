@@ -760,7 +760,7 @@
             top: 16px !important;
             right: 16px !important;
             left: auto !important;
-            max-width: 200px !important;
+            max-width: 220px !important;
             width: max-content !important;
             white-space: nowrap !important;
             z-index: 1003;
@@ -792,7 +792,7 @@
                 left: auto !important;
                 right: 8px !important;
                 top: 8px !important;
-                max-width: 160px !important;
+                max-width: 190px !important;
             }
             #authContainer img,
             #authContainer .auth-avatar,
@@ -4715,22 +4715,6 @@
                 font-size: 16px;
             }
 
-            .google-login-btn {
-                padding: 0 12px;
-                height: 36px;
-                font-size: 12px;
-                white-space: nowrap;
-            }
-
-            #googleLoginBtn > div {
-                max-width: 140px !important;
-            }
-
-            #googleLoginBtn iframe {
-                max-width: 140px !important;
-                height: 32px !important;
-            }
-
             .user-profile-btn {
                 padding: 6px 12px;
                 font-size: 12px;
@@ -4875,21 +4859,6 @@
                 width: 32px;
                 height: 32px;
                 font-size: 14px;
-            }
-
-            .google-login-btn {
-                padding: 0 10px;
-                height: 32px;
-                font-size: 11px;
-            }
-
-            #googleLoginBtn > div {
-                max-width: 130px !important;
-            }
-
-            #googleLoginBtn iframe {
-                max-width: 130px !important;
-                height: 30px !important;
             }
 
             .user-profile-btn {
@@ -5653,50 +5622,30 @@
         }
 
         /* ============ GOOGLE LOGIN ============ */
+        /* Le bouton officiel Google est affiché tel quel, dans le cadre noir de
+           #authContainer : pas de second cadre, pas de hauteur imposée, pas de
+           rognage (sinon le bouton est coupé en haut et le texte tronqué). */
         .google-login-btn {
-            background: rgba(255, 255, 255, 0.2);
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            color: white;
-            width: auto;
-            height: 40px;
-            padding: 0 18px;
-            border-radius: 20px;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 600;
             display: flex;
             align-items: center;
-            gap: 8px;
-            transition: all 0.3s ease;
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            overflow: hidden;
-        }
-        .google-login-btn:hover {
-            background: rgba(255, 255, 255, 0.35);
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            justify-content: center;
+            width: auto;
+            height: auto;
+            padding: 0;
+            background: none;
+            border: 0;
+            border-radius: 0;
+            cursor: pointer;
+            overflow: visible;
         }
         .google-login-btn img {
             width: 18px;
             height: 18px;
         }
-        /* Style pour le bouton Google injecté */
         #googleLoginBtn {
             display: flex;
             align-items: center;
-        }
-        #googleLoginBtn > div {
-            border-radius: 20px !important;
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            max-width: 150px !important;
-        }
-        #googleLoginBtn iframe {
-            border-radius: 20px !important;
-            max-width: 150px !important;
-            height: 36px !important;
+            justify-content: center;
         }
         .user-profile-btn {
             display: flex;

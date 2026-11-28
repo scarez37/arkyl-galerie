@@ -7,7 +7,7 @@
 //  • JSON par défaut
 //
 // Variables d'environnement :
-//   ALLOWED_ORIGINS  liste séparée par des virgules (ex. https://arkyl.site,https://www.arkyl.site)
+//   ALLOWED_ORIGINS  liste séparée par des virgules (ex. https://arkyl-galerie.vercel.app)
 //   APP_URL          URL publique du site (ajoutée automatiquement aux origines autorisées)
 //   ARKYL_DEV=1      autorise http://localhost:* (développement uniquement)
 // ===================================================================
@@ -27,7 +27,7 @@ if (ob_get_level() === 0) {
 
 /** Liste des origines autorisées à lire les réponses de l'API depuis un navigateur. */
 function arkylAllowedOrigins(): array {
-    $list = ['https://arkyl.site', 'https://www.arkyl.site'];
+    $list = ['https://arkyl-galerie.vercel.app'];
     foreach (['APP_URL', 'FRONTEND_URL'] as $var) {
         $v = getenv($var);
         if ($v) {

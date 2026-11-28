@@ -13,7 +13,7 @@ services:
         generateValue: true
       - key: ADMIN_EMAILS           # e-mails administrateurs, séparés par des virgules
         sync: false
-      - key: APP_URL                # URL publique du site (ex. https://arkyl.site)
+      - key: APP_URL                # URL publique du site (ex. https://arkyl-galerie.vercel.app)
         sync: false
       - key: ALLOWED_ORIGINS        # origines autorisées pour l'API, séparées par des virgules
         sync: false

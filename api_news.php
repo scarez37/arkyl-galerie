@@ -8,9 +8,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 require_once __DIR__ . '/db_config.php';
 
+// Les actualités doivent être les mêmes pour tout le monde, tout de suite :
+// aucun navigateur ni CDN (Vercel) ne doit en garder une copie.
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+
 function getAllNews($db) {
     $stmt = $db->query("SELECT * FROM news ORDER BY id ASC");
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * « Empreinte » de la liste des actualités, calculée par la base elle-même
+ * (rien n'est transféré : même avec de grosses images, la réponse reste minuscule).
+ * Elle change dès qu'une actualité est ajoutée, modifiée ou supprimée.
+ */
+function getNewsVersion($db) {
+    $v = $db->query(
+        "SELECT COALESCE(md5(string_agg(id::text || '|' || icon || '|' || gradient || '|' || \"text\" || '|' || is_image::text, ',' ORDER BY id)), 'vide') FROM news"
+    )->fetchColumn();
+    return (string) $v;
 }
 
 try {
@@ -19,9 +36,15 @@ try {
     $action = $_GET['action'] ?? 'get';
     $body   = json_decode(file_get_contents('php://input'), true) ?? [];
 
+    // VERSION (légère) : permet aux navigateurs de savoir s'il y a du nouveau
+    if ($method === 'GET' && $action === 'version') {
+        echo json_encode(['success' => true, 'version' => getNewsVersion($db)]);
+        exit;
+    }
+
     // RÉCUPÉRER LES NEWS
     if ($method === 'GET' || $action === 'get') {
-        echo json_encode(['success' => true, 'news' => getAllNews($db)]);
+        echo json_encode(['success' => true, 'news' => getAllNews($db), 'version' => getNewsVersion($db)]);
         exit;
     }
 

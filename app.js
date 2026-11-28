@@ -11426,9 +11426,11 @@ function safeUrl(value) {
         if (typeof window.newsItems === 'undefined') window.newsItems = [];
         var newsItems = window.newsItems;
 
+        var _newsVersion = null; // empreinte de la liste actuellement affichée
+
         async function fetchNewsFromServer() {
             try {
-                const res = await fetch(NEWS_API + '?action=get&t=' + Date.now());
+                const res = await fetch(NEWS_API + '?action=get&t=' + Date.now(), { cache: 'no-store' });
                 const data = await res.json();
                 if (data.success && Array.isArray(data.news)) {
                     // Normaliser is_image → isImage (colonne SQL snake_case)
@@ -11437,13 +11439,44 @@ function safeUrl(value) {
                         isImage: n.isImage ?? (n.is_image == 1)
                     }));
                     window.newsItems = newsItems;
+                    _newsVersion = data.version || null;
                     if (typeof window.renderBanner === 'function') window.renderBanner();
                     return true;
                 }
+                console.warn('⚠️ Actualités : réponse inattendue du serveur —', data.error || data.message || '');
             } catch(e) {
                 console.warn('⚠️ Impossible de charger les actualités:', e);
             }
             return false;
+        }
+
+        // Rafraîchissement automatique : une actualité publiée par l'admin apparaît chez
+        // tout le monde sans recharger la page. On ne demande au serveur qu'une empreinte
+        // (quelques octets) ; la liste complète n'est retéléchargée que si elle a changé.
+        async function refreshNewsIfChanged() {
+            if (document.hidden) return;
+            try {
+                const res = await fetch(NEWS_API + '?action=version&t=' + Date.now(), { cache: 'no-store' });
+                const data = await res.json();
+                if (!data.success || !data.version || data.version === _newsVersion) return;
+            } catch(e) {
+                return; // réseau indisponible : on réessaiera au prochain passage
+            }
+            if (await fetchNewsFromServer()) {
+                renderNewsTicker();
+                renderNewsList();
+            }
+        }
+
+        function startNewsAutoRefresh() {
+            if (window._newsAutoRefreshStarted) return;
+            window._newsAutoRefreshStarted = true;
+            setInterval(refreshNewsIfChanged, 60000);                 // toutes les minutes
+            document.addEventListener('visibilitychange', function() { // retour sur l'onglet / l'app
+                if (!document.hidden) refreshNewsIfChanged();
+            });
+            window.addEventListener('online', refreshNewsIfChanged);   // connexion retrouvée
+            window.addEventListener('pageshow', function(e) { if (e.persisted) refreshNewsIfChanged(); });
         }
 
         async function saveNewsToServer(action, payload) {
@@ -12102,9 +12135,12 @@ function safeUrl(value) {
             }
             
             // Charger les actualités depuis le serveur (partagées entre tous les utilisateurs)
-            fetchNewsFromServer().then(() => {
+            fetchNewsFromServer().then((ok) => {
                 renderNewsTicker();
                 renderNewsList();
+                startNewsAutoRefresh();
+                // Serveur qui se réveille (hébergement gratuit) : on réessaie vite, une fois
+                if (!ok) setTimeout(refreshNewsIfChanged, 8000);
             });
             
             // if(typeof fetchNewsFromServer==='function') fetchNewsFromServer();

@@ -137,6 +137,7 @@ try {
         $specialty = is_array($data['specialty'] ?? null) ? implode(', ', $data['specialty']) : (string) ($data['specialty'] ?? '');
         $country   = trim((string) ($data['country'] ?? "Côte d'Ivoire"));
         $avatar    = isset($data['avatar']) ? (string) $data['avatar'] : null;
+        arkylCheckImage($avatar, ARKYL_MAX_IMG_AVATAR, 'La photo de profil');
 
         if ($name === '') {
             echo json_encode(['success' => false, 'message' => 'Le nom est obligatoire.'], JSON_UNESCAPED_UNICODE);

@@ -51,6 +51,7 @@ try {
     // AJOUTER UNE NEWS
     if ($method === 'POST' && $action === 'add') {
         arkylRequireAdmin();
+        arkylCheckImage($body['icon'] ?? '', ARKYL_MAX_IMG_NEWS, "L'image de l'actualité");
         $stmt = $db->prepare(
             "INSERT INTO news (icon, gradient, text, is_image) VALUES (:icon, :gradient, :text, :is_image)"
         );
@@ -67,6 +68,7 @@ try {
     // MODIFIER UNE NEWS
     if ($method === 'POST' && $action === 'update') {
         arkylRequireAdmin();
+        arkylCheckImage($body['icon'] ?? '', ARKYL_MAX_IMG_NEWS, "L'image de l'actualité");
         $id = intval($body['id'] ?? 0);
         if (!$id) {
             echo json_encode(['success' => false, 'error' => 'ID manquant']);

@@ -15,6 +15,10 @@ Voir .env.example. Les principales : SUPABASE_DB_URL, AUTH_SECRET, ADMIN_EMAILS,
 
 Ne mettez jamais de mot de passe, de clé ou de jeton dans le code ni sur GitHub.
 
+Images
+Les images sont réduites dans le navigateur avant tout envoi (ArkylImages dans app.js : 2000 px maximum pour les œuvres, WebP ou JPEG de bonne qualité, jusqu'à 60 Mo en entrée), puis envoyées sur Cloudinary : la base ne garde qu'une adresse. Si Cloudinary est injoignable, l'image déjà réduite est enregistrée en base. Le serveur refuse toute image trop lourde (constantes ARKYL_MAX_IMG_* de bootstrap.php). Dans les listes, la galerie utilise des miniatures Cloudinary ; l'API ne renvoie plus toutes les photos de toutes les œuvres (?full=1 ou ?artwork_id= pour tout obtenir).
+Publication
+Rien n'est annoncé « publié » avant que le serveur l'ait accepté (œuvres, profil, publications, actualités) ; en cas d'échec, un message clair s'affiche et la fenêtre reste ouverte.
 Mettre en route
 Migrer / créer la base : docs/MIGRATION_SUPABASE.md
 Local (avec PHP installé) :

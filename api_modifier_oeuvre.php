@@ -23,6 +23,9 @@ try {
     $country     = trim($data['country']       ?? '');
     $city        = trim($data['city']          ?? '');
     $poids       = isset($data['poids'])       ? floatval($data['poids']) : null;
+    // Poids en grammes : mis à jour seulement s'il est fourni (sinon on ne touche pas à la valeur existante)
+    $weight_g    = (isset($data['weight_g']) && $data['weight_g'] !== '' && $data['weight_g'] !== null)
+                   ? max(0, intval($data['weight_g'])) : null;
 
     if (!$artwork_id || !$artist_id || !$title || !$category) {
         throw new Exception("Champs obligatoires manquants (artwork_id, artist_id, title, category).");
@@ -33,6 +36,17 @@ try {
     if (!arkylIsAdmin($authM) && !arkylOwnsId($authM, $artist_id)) {
         throw new Exception("Accès refusé : cette œuvre n'est pas la vôtre.");
     }
+
+    // 🛡️ Garde-fous : nombre et poids des images (le site les réduit déjà avant l'envoi)
+    if (is_array($photos)) {
+        if (count($photos) > ARKYL_MAX_PHOTOS) {
+            throw new Exception('Trop de photos (' . ARKYL_MAX_PHOTOS . ' maximum par œuvre).');
+        }
+        foreach ($photos as $ph) {
+            arkylCheckImage($ph, ARKYL_MAX_IMG_ARTWORK, 'Une photo');
+        }
+    }
+    arkylCheckImage($image_url, ARKYL_MAX_IMG_ARTWORK, 'La photo principale');
 
     // Vérifier que l'œuvre appartient bien à cet artiste
     // ⭐ FIX : artist_id::text pour compatibilité avec Google IDs (chaînes longues)
@@ -64,6 +78,11 @@ try {
     if ($image_url) {
         $setClause .= ", image_url = :image_url";
         $params[':image_url'] = $image_url;
+    }
+    if ($weight_g !== null) {
+        arkylEnsureColumn($db, 'artworks', 'weight_g', 'INTEGER DEFAULT 0');
+        $setClause .= ", weight_g = :weight_g";
+        $params[':weight_g'] = $weight_g;
     }
 
     $stmt = $db->prepare("UPDATE artworks SET $setClause WHERE id = :id AND artist_id::text = :artist_id");

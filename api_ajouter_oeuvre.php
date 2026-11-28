@@ -44,6 +44,22 @@ try {
     // Gérer les photos multiples
     $photos = !empty($data['photos']) ? (is_array($data['photos']) ? json_encode($data['photos']) : $data['photos']) : '[]';
 
+    // 🛡️ Garde-fous : nombre et poids des images (le site les réduit déjà avant l'envoi)
+    $photosList = json_decode($photos, true);
+    if (is_array($photosList)) {
+        if (count($photosList) > ARKYL_MAX_PHOTOS) {
+            throw new Exception('Trop de photos (' . ARKYL_MAX_PHOTOS . ' maximum par œuvre).');
+        }
+        foreach ($photosList as $ph) {
+            arkylCheckImage($ph, ARKYL_MAX_IMG_ARTWORK, 'Une photo');
+        }
+    }
+    arkylCheckImage($imageUrlFinal, ARKYL_MAX_IMG_ARTWORK, 'La photo principale');
+
+    // Poids en grammes (sert au calcul des frais d'envoi). Avant, il était envoyé par le site
+    // sous le nom « weight_g » mais jamais enregistré : toutes les œuvres valaient 0 g.
+    $weight_g = isset($data['weight_g']) ? max(0, intval($data['weight_g'])) : 0;
+
     $status = !empty($data['status']) ? $data['status'] : 'publiée';
 
     // ✅ Récupérer country, city et artist_country
@@ -53,9 +69,11 @@ try {
     $poids          = isset($data['poids'])            ? floatval($data['poids'])  : null;
 
     $sql = "INSERT INTO artworks 
-                (title, price, image_url, artist_id, artist_name, description, category, technique, dimensions, photos, status, country, city, artist_country, poids) 
+                (title, price, image_url, artist_id, artist_name, description, category, technique, dimensions, photos, status, country, city, artist_country, poids, weight_g) 
             VALUES 
-                (:title, :price, :image_url, :artist_id, :artist_name, :description, :category, :technique, :dimensions, :photos, :status, :country, :city, :artist_country, :poids)";
+                (:title, :price, :image_url, :artist_id, :artist_name, :description, :category, :technique, :dimensions, :photos, :status, :country, :city, :artist_country, :poids, :weight_g)";
+
+    arkylEnsureColumn($db, 'artworks', 'weight_g', 'INTEGER DEFAULT 0');   // base ancienne : colonne ajoutée au besoin
 
     $stmt = $db->prepare($sql);
     $stmt->execute([
@@ -74,6 +92,7 @@ try {
         ':city'           => $city,
         ':artist_country' => $artist_country,
         ':poids'          => $poids,
+        ':weight_g'       => $weight_g,
     ]);
 
     $newId = $db->lastInsertId();

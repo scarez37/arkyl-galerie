@@ -3291,7 +3291,7 @@ function safeUrl(value) {
             const mainImg    = photos[0] || null;
             const artistName = product.artist_name || product.artist || 'Artiste inconnu';
             const imageHTML  = mainImg
-                ? `<img src="${escapeHtml(mainImg)}" alt="${escapeHtml(product.title)}"
+                ? `<img src="${escapeHtml(ArkylImages.thumb(mainImg, 640))}" alt="${escapeHtml(product.title)}"
                         style="width:100%;height:100%;object-fit:contain;background:rgba(0,0,0,0.2);border-radius:20px;"
                         loading="lazy"
                         onerror="this.style.display='none'">`
@@ -6182,12 +6182,11 @@ function safeUrl(value) {
             // Lire le fichier preuve en base64 si fourni
             let proofUrl = null;
             if (proofFile) {
-                proofUrl = await new Promise((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.onload = e => resolve(e.target.result);
-                    reader.onerror = () => resolve(null);
-                    reader.readAsDataURL(proofFile);
-                });
+                try {
+                    proofUrl = await ArkylImages.toDataURL(proofFile, 'proof'); // réduite avant l'envoi
+                } catch (err) {
+                    showToast('⚠️ Preuve non envoyée : ' + err.message);
+                }
             }
 
             try {
@@ -7684,15 +7683,25 @@ function safeUrl(value) {
         }
 
         async function deletePostFromServer(postId) {
+            // SERVEUR D'ABORD : la publication n'est retirée de cet appareil que si le serveur l'a supprimée
             try {
-                await fetch(POSTS_API + '?action=delete', {
+                const res = await fetch(POSTS_API + '?action=delete', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ id: postId, artist_id: currentUser?.id || currentUser?.email })
                 });
-            } catch(e) {}
+                const data = await res.json().catch(() => null);
+                if (!data || !data.success) {
+                    showToast('❌ Publication NON supprimée : ' + ((data && (data.error || data.message)) || 'erreur du serveur'));
+                    return false;
+                }
+            } catch(e) {
+                showToast('❌ Serveur inaccessible — publication non supprimée');
+                return false;
+            }
             const posts = getArtistPosts().filter(p => p.id !== postId);
             saveArtistPostsLocal(posts);
+            return true;
         }
 
         async function togglePostLike(postId, btn) {
@@ -7897,8 +7906,10 @@ function safeUrl(value) {
                 const isVid = file.type.startsWith('video/');
                 if (btn) btn.textContent = `⏳ Upload ${i+1}/${files.length}...`;
                 try {
+                    // Les photos sont réduites avant l'envoi (plus rapide, et moins de quota Cloudinary) ; les vidéos partent telles quelles
+                    const toSend = isVid ? file : await ArkylImages.compress(file, 'post').catch(() => file);
                     const fd = new FormData();
-                    fd.append('file', file);
+                    fd.append('file', toSend, isVid ? file.name : ('photo.' + (toSend.type === 'image/webp' ? 'webp' : 'jpg')));
                     fd.append('upload_preset', 'arkyl_preset');
                     fd.append('folder', 'arkyl/posts');
                     if (isVid) {
@@ -7928,7 +7939,8 @@ function safeUrl(value) {
                 id: 'post_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
                 artist_id: currentUser?.id || currentUser?.googleId || currentUser?.email,
                 artist_name: currentUser?.artistName || currentUser?.name || 'Artiste',
-                artist_avatar: currentUser?.avatar || '',
+                // Recopiée dans la publication seulement si c'est une adresse (jamais une image en base64)
+                artist_avatar: /^https?:\/\//.test(currentUser?.avatar || '') ? currentUser.avatar : '',
                 media_url: uploadedUrls[0],      // première image (compat)
                 media_type: mediaType,
                 photos: uploadedUrls,             // toutes les images
@@ -7952,7 +7964,7 @@ function safeUrl(value) {
 
         async function deleteArtistPost(postId) {
             if (!confirm('Supprimer cette publication ?')) return;
-            await deletePostFromServer(postId);
+            if (!(await deletePostFromServer(postId))) return;
             showToast('🗑️ Publication supprimée');
             await renderMyArtistsPage();
         }
@@ -10227,14 +10239,187 @@ function safeUrl(value) {
         // Expose reset function globally for console access
         window.resetArtistData = resetArtistData;
 
+        // ==================== IMAGES : RÉDUCTION + ENVOI ====================
+        // But : accepter des photos de 15 Mo (ou plus) SANS alourdir la base de données.
+        //  1. L'image est réduite dans le navigateur (dimension maximale + WebP/JPEG de bonne qualité).
+        //  2. Elle est envoyée sur Cloudinary : la base ne garde qu'une adresse de quelques dizaines
+        //     de caractères. Si Cloudinary est injoignable, l'image DÉJÀ RÉDUITE est enregistrée en base.
+        //  3. Dans les listes, Cloudinary fournit une miniature légère (thumb) : la galerie reste rapide.
+        window.ArkylImages = (function () {
+            var CLOUD_NAME = 'ddah64j2a';
+            var UPLOAD_PRESET = 'arkyl_preset';
+            var MAX_INPUT_BYTES = 60 * 1024 * 1024; // fichier d'origine accepté jusqu'à 60 Mo
+
+            // Profils : plus grand côté (px), poids visé (octets), qualité de départ puis minimale
+            var PROFILES = {
+                artwork: { maxDim: 2000, maxBytes: 700 * 1024, quality: 0.86, minQuality: 0.64 },
+                post:    { maxDim: 2000, maxBytes: 700 * 1024, quality: 0.86, minQuality: 0.64 },
+                news:    { maxDim: 1600, maxBytes: 400 * 1024, quality: 0.86, minQuality: 0.62 },
+                proof:   { maxDim: 1400, maxBytes: 400 * 1024, quality: 0.84, minQuality: 0.60 },
+                avatar:  { maxDim: 480,  maxBytes: 70 * 1024,  quality: 0.88, minQuality: 0.60 }
+            };
+
+            var _webp = null;
+            function supportsWebp() {
+                if (_webp !== null) return _webp;
+                try {
+                    var c = document.createElement('canvas'); c.width = c.height = 1;
+                    _webp = c.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+                } catch (e) { _webp = false; }
+                return _webp;
+            }
+
+            function mo(bytes) { return (bytes / 1048576).toFixed(1).replace('.', ','); }
+
+            function decodeWithImg(file) {
+                return new Promise(function (resolve, reject) {
+                    var url = URL.createObjectURL(file), img = new Image();
+                    img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+                    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('impossible de lire cette image (format non pris en charge).')); };
+                    img.src = url;
+                });
+            }
+            function decode(file) {
+                if (window.createImageBitmap) {
+                    // 'from-image' : respecte l'orientation de la photo (téléphones)
+                    return createImageBitmap(file, { imageOrientation: 'from-image' }).catch(function () { return decodeWithImg(file); });
+                }
+                return decodeWithImg(file);
+            }
+            function toBlob(canvas, type, q) {
+                return new Promise(function (resolve) { canvas.toBlob(resolve, type, q); });
+            }
+
+            // Réduit une image (File/Blob) et renvoie un Blob. Une image déjà petite et légère est gardée telle quelle.
+            async function compress(file, profile) {
+                var o = typeof profile === 'string' ? PROFILES[profile] : Object.assign({}, PROFILES.artwork, profile || {});
+                if (!file || !/^image\//.test(file.type || '')) throw new Error("ce fichier n'est pas une image.");
+                if (file.size > MAX_INPUT_BYTES) throw new Error('image trop lourde (' + mo(file.size) + ' Mo, maximum 60 Mo).');
+                var bmp = await decode(file);
+                var srcW = bmp.width, srcH = bmp.height, longSide = Math.max(srcW, srcH);
+                if (file.size <= o.maxBytes && longSide <= o.maxDim && /^image\/(jpeg|webp|png)$/.test(file.type)) {
+                    if (bmp.close) bmp.close();
+                    return file;
+                }
+                var type = supportsWebp() ? 'image/webp' : 'image/jpeg';
+                var best = null, scale = Math.min(1, o.maxDim / longSide);
+                // On vise d'abord la meilleure qualité ; si le poids reste trop élevé, on baisse un peu la
+                // qualité, puis (en dernier recours) la dimension de 15 % à chaque tour.
+                for (var step = 0; step < 5; step++) {
+                    var w = Math.max(1, Math.round(srcW * scale)), h = Math.max(1, Math.round(srcH * scale));
+                    var canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+                    var ctx = canvas.getContext('2d');
+                    if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); } // JPEG : pas de transparence
+                    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(bmp, 0, 0, w, h);
+                    for (var q = o.quality; q >= o.minQuality - 0.001; q -= 0.06) {
+                        var blob = await toBlob(canvas, type, q);
+                        if (!blob) continue;
+                        if (!best || blob.size < best.size) best = blob;
+                        if (blob.size <= o.maxBytes) { if (bmp.close) bmp.close(); return blob; }
+                    }
+                    scale *= 0.85;
+                }
+                if (bmp.close) bmp.close();
+                if (!best) throw new Error('impossible de réduire cette image.');
+                return best;
+            }
+
+            function blobToDataURL(blob) {
+                return new Promise(function (resolve, reject) {
+                    var r = new FileReader();
+                    r.onload = function () { resolve(r.result); };
+                    r.onerror = function () { reject(new Error('lecture impossible')); };
+                    r.readAsDataURL(blob);
+                });
+            }
+            function dataURLToBlob(dataUrl) {
+                var comma = dataUrl.indexOf(',');
+                var meta = dataUrl.slice(5, comma), isB64 = /;base64$/.test(meta);
+                var type = meta.replace(/;base64$/, '') || 'application/octet-stream';
+                var data = dataUrl.slice(comma + 1);
+                var bin = isB64 ? atob(data) : decodeURIComponent(data);
+                var arr = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+                return new Blob([arr], { type: type });
+            }
+
+            // Fichier → image réduite sous forme de data:URL (aperçu immédiat)
+            async function toDataURL(file, profile) { return blobToDataURL(await compress(file, profile)); }
+
+            async function uploadToCloudinary(blob, folder) {
+                var fd = new FormData();
+                var ext = blob.type === 'image/webp' ? 'webp' : (blob.type === 'image/png' ? 'png' : 'jpg');
+                fd.append('file', blob, 'photo.' + ext);
+                fd.append('upload_preset', UPLOAD_PRESET);
+                if (folder) fd.append('folder', folder);
+                var res = await fetch('https://api.cloudinary.com/v1_1/' + CLOUD_NAME + '/image/upload', { method: 'POST', body: fd });
+                var data = await res.json();
+                if (!data || !data.secure_url) throw new Error((data && data.error && data.error.message) || 'envoi refusé');
+                return data.secure_url;
+            }
+
+            // data:image → { url, uploaded } : adresse Cloudinary si possible, sinon l'image réduite en base64
+            async function publishDataUrl(dataUrl, profile, folder) {
+                var blob = dataURLToBlob(dataUrl);
+                var o = PROFILES[profile] || PROFILES.artwork;
+                if (blob.size > o.maxBytes * 1.2) blob = await compress(blob, profile); // ancienne image trop lourde
+                try {
+                    return { url: await uploadToCloudinary(blob, folder), uploaded: true };
+                } catch (e) {
+                    console.warn('⚠️ Cloudinary indisponible, image réduite enregistrée en base :', e.message);
+                    return { url: await blobToDataURL(blob), uploaded: false };
+                }
+            }
+
+            // Liste de photos : les data:image sont envoyées, les adresses http(s) sont gardées telles quelles
+            async function publishAll(list, profile, folder, onProgress) {
+                var isData = function (v) { return typeof v === 'string' && v.indexOf('data:image') === 0; };
+                var total = list.filter(isData).length, done = 0, out = [];
+                out.fallbackCount = 0;
+                for (var i = 0; i < list.length; i++) {
+                    var src = list[i];
+                    if (isData(src)) {
+                        done++;
+                        if (onProgress) onProgress(done, total);
+                        var r = await publishDataUrl(src, profile, folder);
+                        if (!r.uploaded) out.fallbackCount++;
+                        out.push(r.url);
+                    } else {
+                        out.push(src);
+                    }
+                }
+                return out;
+            }
+            async function publishOne(src, profile, folder) {
+                if (typeof src === 'string' && src.indexOf('data:image') === 0) return (await publishDataUrl(src, profile, folder)).url;
+                return src;
+            }
+
+            // Miniature légère pour les listes (images Cloudinary uniquement ; les autres adresses sont inchangées)
+            function thumb(url, width) {
+                if (typeof url !== 'string') return url;
+                var m = /^(https:\/\/res\.cloudinary\.com\/[^\/]+\/image\/upload\/)(.+)$/.exec(url);
+                if (!m || /^c_limit,w_\d+/.test(m[2])) return url;
+                return m[1] + 'c_limit,w_' + (width || 640) + ',q_auto,f_auto/' + m[2];
+            }
+
+            return {
+                compress: compress, toDataURL: toDataURL, publishAll: publishAll, publishOne: publishOne,
+                publishDataUrl: publishDataUrl, uploadToCloudinary: uploadToCloudinary, thumb: thumb,
+                blobToDataURL: blobToDataURL, dataURLToBlob: dataURLToBlob, PROFILES: PROFILES
+            };
+        })();
+
         // ==================== PHOTO UPLOAD MANAGEMENT ====================
         let currentImageMode = 'photo'; // Mode photo uniquement
         let currentPhotosData = []; // Store multiple base64 photo data (max 5)
 
 
-        // Nouvelle fonction pour gérer plusieurs photos
-        function handleMultiplePhotosUpload(event) {
-            const files = Array.from(event.target.files);
+        // Photos d'une œuvre : jusqu'à 60 Mo en entrée, réduites ici avant tout envoi
+        async function handleMultiplePhotosUpload(event) {
+            const files = Array.from(event.target.files || []);
+            event.target.value = ''; // permet de re-choisir la même photo
             if (!files.length) return;
 
             // Vérifier qu'on ne dépasse pas 5 photos au total
@@ -10244,64 +10429,22 @@ function safeUrl(value) {
                 return;
             }
 
-            let filesProcessed = 0;
-            files.forEach(file => {
-                // Validate file type
+            showToast('⏳ Optimisation des photos...');
+            let added = 0;
+            for (const file of files) {
                 if (!file.type.startsWith('image/')) {
-                    showToast('⚠️ Veuillez sélectionner des images uniquement');
-                    return;
+                    showToast('⚠️ ' + file.name + ' n\'est pas une image');
+                    continue;
                 }
-
-                // Validate file size (5MB max)
-                const maxSize = 5 * 1024 * 1024;
-                if (file.size > maxSize) {
-                    showToast(`⚠️ ${file.name} dépasse 5 MB`);
-                    return;
+                try {
+                    currentPhotosData.push(await ArkylImages.toDataURL(file, 'artwork'));
+                    added++;
+                    updatePhotosPreview();
+                } catch (err) {
+                    showToast('⚠️ ' + file.name + ' : ' + err.message);
                 }
-
-                // Read and compress the image before storing
-                const reader = new FileReader();
-                reader.onload = function(e) {
-                    // ✅ FIX : compresser l'image via canvas avant stockage
-                    // évite le warning "Données trop volumineuses" en réduisant à max 1200px / qualité 0.82
-                    const img = new Image();
-                    img.onload = function() {
-                        const MAX_DIM = 1200;
-                        let w = img.width, h = img.height;
-                        if (w > MAX_DIM || h > MAX_DIM) {
-                            if (w > h) { h = Math.round(h * MAX_DIM / w); w = MAX_DIM; }
-                            else       { w = Math.round(w * MAX_DIM / h); h = MAX_DIM; }
-                        }
-                        const canvas = document.createElement('canvas');
-                        canvas.width = w; canvas.height = h;
-                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-                        const compressed = canvas.toDataURL('image/jpeg', 0.82);
-                        currentPhotosData.push(compressed);
-                        filesProcessed++;
-                        if (filesProcessed === files.length) {
-                            updatePhotosPreview();
-                            showToast(`✅ ${files.length} photo(s) ajoutée(s)`);
-                        }
-                    };
-                    img.onerror = function() {
-                        // Fallback sans compression si l'image ne charge pas
-                        currentPhotosData.push(e.target.result);
-                        filesProcessed++;
-                        if (filesProcessed === files.length) {
-                            updatePhotosPreview();
-                            showToast(`✅ ${files.length} photo(s) ajoutée(s)`);
-                        }
-                    };
-                    img.src = e.target.result;
-                };
-                reader.onerror = function() {
-                    showToast('⚠️ Erreur lors du chargement d\'une photo');
-                };
-                reader.readAsDataURL(file);
-            });
-            
-            // Reset input
-            event.target.value = '';
+            }
+            if (added) showToast(`✅ ${added} photo(s) ajoutée(s)`);
         }
 
         function updatePhotosPreview() {
@@ -10450,6 +10593,7 @@ function safeUrl(value) {
         // ==================== ARTWORKS ====================
         function openArtworkModal(id) {
             editingArtworkId = id || null;
+            window._editFullLoad = null;
             resetPhotoUpload(); // Reset photo state
             
             if (id) {
@@ -10517,6 +10661,28 @@ function safeUrl(value) {
                         currentPhotosData = [a.photo];
                         updatePhotosPreview();
                     }
+
+                    // Poids (grammes) : affiché pour ne pas être remis à zéro à l'enregistrement
+                    const weightEl = document.getElementById('artwork-weight');
+                    if (weightEl) weightEl.value = a.weight_g || '';
+
+                    // La liste du portfolio ne contient que la photo de couverture : on recharge l'œuvre
+                    // complète (toutes les photos + le poids) pour qu'une modification ne supprime rien.
+                    window._editFullLoad = (async () => {
+                        try {
+                            const r = await fetch(`/api_galerie_publique.php?artwork_id=${encodeURIComponent(id)}&t=${Date.now()}`);
+                            const j = await r.json();
+                            if (j.success && j.data && String(editingArtworkId) === String(id)) {
+                                const full = Array.isArray(j.data.photos) ? j.data.photos.filter(Boolean) : [];
+                                if (full.length) {
+                                    // photos ajoutées entre-temps sur cet appareil : conservées à la suite
+                                    currentPhotosData = [...full, ...currentPhotosData.filter(p => !full.includes(p))];
+                                    updatePhotosPreview();
+                                }
+                                if (weightEl && j.data.weight_g && !weightEl.value) weightEl.value = j.data.weight_g;
+                            }
+                        } catch (e) { /* on garde ce qu'on a */ }
+                    })();
                 }
             } else {
                 document.getElementById('artwork-title').value       = '';
@@ -10535,6 +10701,8 @@ function safeUrl(value) {
                 document.getElementById('artwork-technique').value   = '';
                 document.getElementById('artwork-technique-custom').value = '';
                 document.getElementById('artwork-technique-custom').style.display = 'none';
+                const weightNew = document.getElementById('artwork-weight');
+                if (weightNew) weightNew.value = '';
             }
             document.getElementById('artworkModal').classList.add('show');
         }
@@ -10625,19 +10793,32 @@ function safeUrl(value) {
                 artistAvatar: artistAccount.avatar || ''
             };
 
-            // Afficher un loader
+            // Empêche le double envoi pendant que les photos partent
+            const saveBtn = document.querySelector('#artworkModal [onclick="saveArtwork()"]');
+            if (saveBtn) saveBtn.disabled = true;
             showToast('📤 Publication en cours...');
+            const wasEditing = editingArtworkId;
 
             try {
-                // Sauvegarder dans la base locale de l'artiste (pour son portfolio)
-                if (editingArtworkId) {
-                    db.updateArtwork(editingArtworkId, artwork);
-                    updatePublicProduct(editingArtworkId, artwork);
+                // En modification : attendre que toutes les photos de l'œuvre soient chargées
+                if (wasEditing && window._editFullLoad) { try { await window._editFullLoad; } catch (e) { /* ignoré */ } }
 
-                    // ⭐ ENVOI AU SERVEUR
-                    try {
-                        const updateData = {
-                            artwork_id: parseInt(editingArtworkId) || editingArtworkId,
+                // 1) Photos : réduites puis envoyées sur Cloudinary (la base ne garde qu'une adresse).
+                //    Si Cloudinary est injoignable, l'image déjà réduite est enregistrée en base à la place.
+                const photosOut = await ArkylImages.publishAll(currentPhotosData.slice(), 'artwork', 'arkyl/oeuvres',
+                    (i, n) => showToast(`📤 Envoi de la photo ${i}/${n}...`));
+                artwork.photos = photosOut;
+                artwork.photo  = photosOut[0];
+
+                // 2) SERVEUR D'ABORD : une œuvre n'est « publiée » que si le serveur l'a enregistrée.
+                //    En cas d'échec, rien n'est gardé sur cet appareil et la fenêtre reste ouverte.
+                let serverId = null;
+                if (wasEditing) {
+                    const resp = await fetch('/api_modifier_oeuvre.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            artwork_id: parseInt(wasEditing) || wasEditing,
                             artist_id: currentUser.id || currentUser.googleId,
                             title: artwork.title,
                             category: artwork.category,
@@ -10647,128 +10828,84 @@ function safeUrl(value) {
                             photos: artwork.photos || [],
                             technique: artwork.technique || '',
                             dimensions: artwork.dimensions || null,
+                            weight_g: artwork.weight_g > 0 ? artwork.weight_g : null, // vide = on ne change pas le poids existant
                             country: artwork.country || '',
                             city: artwork.city || ''
-                        };
-                        const resp = await fetch('/api_modifier_oeuvre.php', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(updateData)
-                        });
-                        const res = await resp.json();
-                        if (res.success) {
-                            showToast('✅ Œuvre modifiée avec succès !');
-                        } else {
-                            console.error('❌ api_modifier_oeuvre erreur:', res.message, res.debug);
-                            showToast('⚠️ Sauvegarde locale OK, serveur : ' + res.message);
-                        }
-                    } catch (e) {
-                        showToast('⚠️ Modification enregistrée localement (hors ligne)');
-                    }
+                        })
+                    });
+                    const res = await resp.json().catch(() => null);
+                    if (!res || !res.success) throw new Error((res && (res.message || res.error)) || 'réponse du serveur invalide');
                 } else {
-                    // Ajouter d'abord à la base de données pour obtenir l'ID
-                    db.addArtwork(artwork);
-                    // Récupérer l'œuvre avec son ID généré
-                    const addedArtwork = db.artworks[db.artworks.length - 1];
-                    
-                    // ⭐ ENVOI DIRECT AU SERVEUR (plus besoin de addToPublicProducts)
-                    try {
-                        // Préparer les données en JSON
-                        const dataToSend = {
-                            title: addedArtwork.title,
-                            category: addedArtwork.category,
-                            price: addedArtwork.price,
-                            description: addedArtwork.description || '',
+                    const response = await fetch('/api_ajouter_oeuvre.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            title: artwork.title,
+                            category: artwork.category,
+                            price: artwork.price,
+                            description: artwork.description || '',
                             artist_id: currentUser.id,
-                            artist_name: addedArtwork.artistName,
-                            artist_country: addedArtwork.artistCountry || '',
-                            country: addedArtwork.country || '',
-                            city: addedArtwork.city || '',
-                            image_url: addedArtwork.photo,
-                            photos: addedArtwork.photos || [],
-                            technique: addedArtwork.technique || '',
-                            dimensions: addedArtwork.dimensions || null,
-                            weight_g: addedArtwork.weight_g || 0,
+                            artist_name: artwork.artistName,
+                            artist_country: artwork.artistCountry || '',
+                            country: artwork.country || '',
+                            city: artwork.city || '',
+                            image_url: artwork.photo,
+                            photos: artwork.photos || [],
+                            technique: artwork.technique || '',
+                            dimensions: artwork.dimensions || null,
+                            weight_g: artwork.weight_g || 0,
                             status: 'publiée'
-                        };
-                        
-                        // Debug : afficher les données envoyées
-                        console.log('📤 Données envoyées à l\'API:', dataToSend);
-                        console.log('👤 currentUser:', currentUser);
-                        
-                        const response = await fetch('/api_ajouter_oeuvre.php', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json'
-                            },
-                            body: JSON.stringify(dataToSend)
-                        });
-                        
-                        // Debug : afficher la réponse brute
-                        console.log('📥 Statut HTTP:', response.status);
-                        const responseText = await response.text();
-                        console.log('📥 Réponse brute du serveur:', responseText);
-                        
-                        // Tenter de parser le JSON
-                        let result;
-                        try {
-                            result = JSON.parse(responseText);
-                        } catch (e) {
-                            console.error('❌ Erreur parsing JSON:', e);
-                            console.error('❌ Réponse serveur non-JSON:', responseText.substring(0, 200));
-                            throw new Error('Réponse serveur invalide');
-                        }
-                        
-                        console.log('📥 Réponse parsée:', result);
-                        
-                        if (result.success) {
-                            console.log('✅ Œuvre envoyée au serveur:', result);
-                            // ⭐ Remplacer l'ID local par l'ID PostgreSQL réel
-                            const serverId = result.id || result.artwork_id;
-                            if (serverId) {
-                                const localArtwork = db.artworks[db.artworks.length - 1];
-                                if (localArtwork) {
-                                    localArtwork.id = serverId;
-                                    localArtwork.server_id = serverId;
-                                    db._save('artist_artworks', db.artworks);
-                                    console.log('✅ ID local remplacé par ID PostgreSQL:', serverId);
-                                }
-                            }
-                        } else {
-                            console.warn('⚠️ Sauvegarde serveur échouée:', result.message);
-                            showToast('⚠️ Œuvre publiée localement, mais pas sur le serveur : ' + result.message);
-                        }
-                    } catch (serverError) {
-                        console.error('❌ Erreur serveur:', serverError);
-                        showToast('❌ Erreur réseau : ' + serverError.message);
-                    }
+                        })
+                    });
+                    const result = await response.json().catch(() => null);
+                    if (!result || !result.success) throw new Error((result && (result.message || result.error)) || 'réponse du serveur invalide');
+                    serverId = result.id || result.artwork_id || null;
                 }
-                
-                closeArtworkModal();
-                renderArtworks();
-                updateDashboard();
-                
-                showToast('✅ Œuvre publiée et visible par tous !');
 
-                // Recharger depuis le serveur pour avoir les vrais IDs et données
-                // ⭐ Reset le compteur de retry pour forcer un vrai rechargement
-                _artworksRetryCount = 0;
-                setTimeout(() => loadArtistArtworksFromServer(), 1500);
-                
-                // ✅ FIX : invalider le cache galerie pour que la nouvelle œuvre apparaisse
-                // (sans ça, afficherOeuvresFiltrees relit le cache périmé qui n'a pas encore la nouvelle œuvre)
-                try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
-                window.toutesLesOeuvres = [];
-                window._galerieEnCours = false;
-                
-                // Rafraîchir la galerie publique depuis le serveur
-                if (typeof chargerLaVraieGalerie === 'function') {
-                    setTimeout(() => chargerLaVraieGalerie(), 800);
+                // 3) Le serveur a accepté : on met à jour la copie locale (affichage rapide du portfolio).
+                //    Un souci ici est sans gravité : la liste est de toute façon rechargée depuis le serveur.
+                try {
+                    if (wasEditing) {
+                        db.updateArtwork(wasEditing, artwork);
+                        updatePublicProduct(wasEditing, artwork);
+                    } else {
+                        db.addArtwork(artwork);
+                        const added = db.artworks[db.artworks.length - 1];
+                        if (serverId && added) {
+                            added.id = serverId;
+                            added.server_id = serverId;
+                            db._save('artist_artworks', db.artworks);
+                        }
+                    }
+                } catch (localErr) {
+                    console.warn('⚠️ Copie locale non mise à jour :', localErr.message);
                 }
-                
             } catch (error) {
                 console.error('Erreur publication:', error);
-                showToast('❌ Erreur: ' + error.message);
+                if (saveBtn) saveBtn.disabled = false;
+                // La fenêtre reste ouverte : rien n'est perdu, l'artiste peut réessayer
+                showToast('❌ Œuvre NON publiée : ' + String(error.message).replace(/[.\s]+$/, '') + '. Vérifiez votre connexion puis réessayez.');
+                return;
+            }
+
+            if (saveBtn) saveBtn.disabled = false;
+            closeArtworkModal();
+            renderArtworks();
+            updateDashboard();
+            showToast('✅ Œuvre publiée et visible par tous !');
+
+            // Recharger depuis le serveur pour avoir les vrais IDs et données
+            _artworksRetryCount = 0;
+            setTimeout(() => loadArtistArtworksFromServer(), 1500);
+
+            // Invalider le cache galerie pour que la nouvelle œuvre apparaisse
+            try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
+            window.toutesLesOeuvres = [];
+            window._galerieEnCours = false;
+
+            // Rafraîchir la galerie publique depuis le serveur
+            if (typeof chargerLaVraieGalerie === 'function') {
+                setTimeout(() => chargerLaVraieGalerie(), 800);
             }
         }
 
@@ -11211,7 +11348,7 @@ function safeUrl(value) {
             document.getElementById('artistEditModal').classList.remove('show');
         }
 
-        function handleProfileImageUpload(event) {
+        async function handleProfileImageUpload(event) {
             const file = event.target.files[0];
             if (!file) return;
 
@@ -11221,31 +11358,23 @@ function safeUrl(value) {
                 return;
             }
 
-            // Validate file size (5MB max)
-            if (file.size > 5 * 1024 * 1024) {
-                showToast('⚠️ L\'image ne doit pas dépasser 5MB');
-                return;
-            }
+            try {
+                showToast('⏳ Optimisation de la photo...');
+                // Réduite à 480 px max (≈ 40 Ko) : une photo de profil ne doit pas alourdir la base
+                const base64Image = await ArkylImages.toDataURL(file, 'avatar');
 
-            // Read and convert to base64
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const base64Image = e.target.result;
-                
                 // Update preview
                 const previewContainer = document.getElementById('profilePreviewContainer');
                 const currentStyle = window.tempAvatarStyle || 'slices';
                 renderProfilePreview(previewContainer, base64Image, currentStyle);
-                
+
                 // Store in temporary variable (will be saved on "Enregistrer")
                 window.tempProfileImage = base64Image;
-                
+
                 showToast('✅ Image chargée! Cliquez sur "Enregistrer" pour valider.');
-            };
-            reader.onerror = function() {
-                showToast('❌ Erreur lors du chargement de l\'image');
-            };
-            reader.readAsDataURL(file);
+            } catch (err) {
+                showToast('❌ ' + err.message);
+            }
         }
 
         async function saveArtistProfile() {
@@ -11295,72 +11424,68 @@ function safeUrl(value) {
                 return;
             }
 
-            // Update all artist account data
-            acc.name = name;
-            acc.email = email;
-            acc.phone = phone;
-            acc.country = country;
-            acc.specialty = specialty.split(',').map(s => s.trim()).filter(s => s);
-            acc.bio = bio;
-            acc.website = website;
-            acc.social = social;
-            acc.updatedAt = new Date().toISOString();
-            
-            // Update profile image if a new one was uploaded
-            if (window.tempProfileImage) {
-                acc.avatar = window.tempProfileImage;
-                acc.avatarStyle = window.tempAvatarStyle || acc.avatarStyle || 'slices';
-                window.tempProfileImage = null;
-            }
+            // Nouvelle version du compte, préparée SANS toucher à l'actuelle tant que le serveur n'a pas accepté
+            const newAcc = Object.assign({}, acc, {
+                name, email, phone, country,
+                specialty: specialty.split(',').map(s => s.trim()).filter(s => s),
+                bio, website, social,
+                updatedAt: new Date().toISOString()
+            });
 
-            // Sauvegarder en mémoire ET localStorage
+            const saveProfileBtn = document.querySelector('#artistEditModal [onclick="saveArtistProfile()"]');
+            if (saveProfileBtn) saveProfileBtn.disabled = true;
+
             try {
-                
-                safeStorage.set(artistAccountKey(), acc);
-                // Maintenir la clé email synchronisée
-                if (acc.email) {
-                    safeStorage.set(`arkyl_artist_account_email_${acc.email.toLowerCase()}`, acc);
+                // Nouvelle photo : réduite puis envoyée sur Cloudinary (sinon l'image réduite reste en base)
+                let avatarToSend = null; // null = on ne touche pas à la photo déjà enregistrée
+                if (window.tempProfileImage) {
+                    showToast('📤 Envoi de la photo...');
+                    avatarToSend = await ArkylImages.publishOne(window.tempProfileImage, 'avatar', 'arkyl/avatars');
+                    newAcc.avatar = avatarToSend;
+                    newAcc.avatarStyle = window.tempAvatarStyle || acc.avatarStyle || 'slices';
                 }
 
+                // ⭐ SERVEUR D'ABORD : le profil n'est « mis à jour » que si le serveur l'a enregistré
+                const resp = await fetch('/api_modifier_profil.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        artist_id: currentUser.id || currentUser.googleId,
+                        name: newAcc.name,
+                        email: newAcc.email,
+                        phone: newAcc.phone || '',
+                        country: newAcc.country || '',
+                        specialty: newAcc.specialty || [],
+                        bio: newAcc.bio || '',
+                        website: newAcc.website || '',
+                        social: newAcc.social || '',
+                        avatar: avatarToSend,
+                        avatar_style: newAcc.avatarStyle || 'slices'
+                    })
+                });
+                const res = await resp.json().catch(() => null);
+                if (!res || !res.success) {
+                    throw new Error((res && (res.message || res.error)) || 'réponse du serveur invalide');
+                }
+
+                // Le serveur a accepté : on met à jour la copie locale
+                window.tempProfileImage = null;
+                safeStorage.set(artistAccountKey(), newAcc);
+                if (newAcc.email) {
+                    safeStorage.set(`arkyl_artist_account_email_${newAcc.email.toLowerCase()}`, newAcc);
+                }
                 hydrateProfile(true);
                 closeArtistEditModal();
-
-                // ⭐ ENVOI AU SERVEUR
-                try {
-                    const profileData = {
-                        artist_id: currentUser.id || currentUser.googleId,
-                        name: acc.name,
-                        email: acc.email,
-                        phone: acc.phone || '',
-                        country: acc.country || '',
-                        specialty: acc.specialty || [],
-                        bio: acc.bio || '',
-                        website: acc.website || '',
-                        social: acc.social || '',
-                        avatar: acc.avatar || null,
-                        avatar_style: acc.avatarStyle || 'slices'
-                    };
-                    const resp = await fetch('/api_modifier_profil.php', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(profileData)
-                    });
-                    const res = await resp.json();
-                    if (res.success) {
-                        showToast('✅ Profil mis à jour avec succès !');
-                    } else {
-                        console.error('❌ api_modifier_profil erreur:', res.message || res.error || JSON.stringify(res));
-                        showToast('⚠️ Profil sauvegardé localement — erreur serveur: ' + (res.message || 'inconnue'));
-                    }
-                } catch (e) {
-                    showToast('✅ Profil sauvegardé (hors ligne)');
-                }
-
+                showToast('✅ Profil mis à jour avec succès !');
                 if (typeof addNotification === 'function') {
                     addNotification('Profil modifié', 'Vos informations ont été mises à jour avec succès.');
                 }
             } catch (error) {
-                showToast('❌ Erreur lors de la sauvegarde du profil');
+                console.error('❌ Profil non enregistré :', error);
+                // La fenêtre reste ouverte : rien n'est perdu, l'artiste peut réessayer
+                showToast('❌ Profil NON enregistré : ' + String(error.message).replace(/[.\s]+$/, '') + '. Vérifiez votre connexion puis réessayez.');
+            } finally {
+                if (saveProfileBtn) saveProfileBtn.disabled = false;
             }
         }
 
@@ -11585,19 +11710,21 @@ function safeUrl(value) {
 
             // Quand on upload une image
             if (imageUpload) {
-                imageUpload.addEventListener('change', function(e) {
+                imageUpload.addEventListener('change', async function(e) {
                     const file = e.target.files[0];
                     if (file && file.type.startsWith('image/')) {
-                        const reader = new FileReader();
-                        reader.onload = function(event) {
-                            const base64Image = event.target.result;
-                            // Mettre l'image en base64 dans le champ URL
+                        try {
+                            showToast('⏳ Optimisation de l\'image...');
+                            // Réduite (1600 px max, ≈ 400 Ko) ; l'envoi se fait à l'enregistrement
+                            const base64Image = await ArkylImages.toDataURL(file, 'news');
+                            // Mettre l'image dans le champ URL
                             urlInput.value = base64Image;
                             // Afficher la prévisualisation
                             previewImg.src = base64Image;
                             previewContainer.style.display = 'block';
-                        };
-                        reader.readAsDataURL(file);
+                        } catch (err) {
+                            showToast('❌ ' + err.message);
+                        }
                     }
                 });
             }
@@ -11654,7 +11781,14 @@ function safeUrl(value) {
             }
 
             const isImage = icon.startsWith('http://') || icon.startsWith('https://') || icon.startsWith('data:image');
-            const payload = { icon, gradient, text, isImage };
+            let iconToSend = icon;
+            if (icon.startsWith('data:image')) {
+                // L'image part sur Cloudinary : la base ne garde qu'une adresse (sinon, l'image réduite)
+                showToast('📤 Envoi de l\'image...');
+                try { iconToSend = await ArkylImages.publishOne(icon, 'news', 'arkyl/actualites'); }
+                catch (err) { showToast('❌ ' + err.message); return; }
+            }
+            const payload = { icon: iconToSend, gradient, text, isImage };
 
             let result;
             if (editId !== '') {
@@ -11671,6 +11805,9 @@ function safeUrl(value) {
                 renderNewsTicker();
                 renderNewsList();
                 closeNewsModal();
+            } else {
+                // Avant : aucun message, l'administrateur croyait l'actualité publiée
+                showToast('❌ Actualité NON enregistrée : ' + (result.error || result.message || 'erreur du serveur'));
             }
         }
 
@@ -11875,7 +12012,7 @@ function safeUrl(value) {
         });
 
         // ==================== AVATAR UPLOAD HANDLERS ====================
-        function handleAvatarUpload(event, context) {
+        async function handleAvatarUpload(event, context) {
             const file = event.target.files[0];
             if (!file) return;
 
@@ -11885,16 +12022,10 @@ function safeUrl(value) {
                 return;
             }
 
-            // Validate file size (max 5MB)
-            if (file.size > 5 * 1024 * 1024) {
-                showToast('❌ L\'image ne doit pas dépasser 5MB');
-                return;
-            }
-
-            // Read and display the image
-            const reader = new FileReader();
-            reader.onload = function(e) {
-                const base64 = e.target.result;
+            try {
+                showToast('⏳ Optimisation de la photo...');
+                // Réduite à 480 px max (≈ 40 Ko) avant tout envoi
+                const base64 = await ArkylImages.toDataURL(file, 'avatar');
                 if (context === 'reg') {
                     // Registration: update the avatar preview div
                     const previewEl = document.getElementById('regAvatarImg');
@@ -11910,8 +12041,9 @@ function safeUrl(value) {
                     window.tempProfileImage = base64;
                 }
                 showToast('✅ Photo importée avec succès!');
-            };
-            reader.readAsDataURL(file);
+            } catch (err) {
+                showToast('❌ ' + err.message);
+            }
         }
 
         // selectPresetAvatar removed (no more preset avatars)
@@ -12507,7 +12639,7 @@ function safeUrl(value) {
                 /* Images empilées : la première visible, les autres masquées */
                 const stackedImgs = photos.map((src, i) => `<img id="card-img-${cardId}-${i}"
                     class="${i===0?'lazy-img':''}"
-                    data-src="${escapeHtml(src)}"
+                    data-src="${escapeHtml(ArkylImages.thumb(src, 640))}"
                     alt="${escapeHtml(title)}"
                     style="position:${i===0?'relative':'absolute'};top:0;left:0;width:100%;height:100%;object-fit:cover;display:block;opacity:${i===0?1:0};transition:opacity 0.3s ease;">`).join('');
                 /* Boutons de navigation + indicateur + points (uniquement si plusieurs photos) */
@@ -13225,15 +13357,13 @@ function safeUrl(value) {
 
             // Uploader preuve si présente
             if (proofFile) {
-                const reader = new FileReader();
-                reader.onload = async (e) => {
-                    payload.shipping_proof_url = e.target.result;
-                    await sendStatusUpdate(payload);
-                };
-                reader.readAsDataURL(proofFile);
-            } else {
-                await sendStatusUpdate(payload);
+                try {
+                    payload.shipping_proof_url = await ArkylImages.toDataURL(proofFile, 'proof'); // réduite avant l'envoi
+                } catch (err) {
+                    showToast('⚠️ Preuve non envoyée : ' + err.message);
+                }
             }
+            await sendStatusUpdate(payload);
         }
 
         async function sendStatusUpdate(payload) {

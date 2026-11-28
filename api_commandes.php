@@ -578,6 +578,10 @@ function handleApiPost() {
             $updated_by   = $body['updated_by'] ?? 'admin';
             $updated_role = $body['updated_by_role'] ?? 'admin';
             $proof_url    = $body['shipping_proof_url'] ?? null;
+            if (is_string($proof_url) && strlen($proof_url) > ARKYL_MAX_IMG_PROOF) {
+                echo json_encode(['success' => false, 'error' => "La preuve d'expédition est trop lourde. Rechargez la page puis réessayez."]);
+                return;
+            }
 
             if (!$order_id || !$status) {
                 echo json_encode(['success' => false, 'error' => 'order_id et status requis']);
@@ -631,6 +635,10 @@ function handleApiPost() {
             $carrier  = $body['carrier'] ?? null;
             $note     = $body['note'] ?? 'Commande expédiée par l\'artiste';
             $proof    = $body['shipping_proof_url'] ?? null;
+            if (is_string($proof) && strlen($proof) > ARKYL_MAX_IMG_PROOF) {
+                echo json_encode(['success' => false, 'error' => "La preuve d'expédition est trop lourde. Rechargez la page puis réessayez."]);
+                return;
+            }
 
             if (!$order_id) {
                 echo json_encode(['success' => false, 'error' => 'order_id requis']);

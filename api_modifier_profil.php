@@ -149,6 +149,8 @@ try {
     $social       = trim((string) ($data['social']    ?? ''));
     $avatar       = $data['avatar']                   ?? null;
     $avatar_style = $data['avatar_style']             ?? null;
+    // 🛡️ Une photo de profil se réduit à quelques dizaines de Ko ; au-delà, c'est refusé
+    arkylCheckImage($avatar, ARKYL_MAX_IMG_AVATAR, 'La photo de profil');
 
     if (!$artist_id || !$name || !$email) {
         throw new Exception("Champs obligatoires manquants (artist_id, name, email).");

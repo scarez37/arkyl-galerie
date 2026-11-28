@@ -54,6 +54,19 @@ try {
 
         $includeSold = isset($_GET['include_sold']) && $_GET['include_sold'] === '1';
 
+        // Liste allégée par défaut : une seule photo « base64 » par œuvre (la couverture).
+        // Avant, chaque liste renvoyait TOUTES les photos de TOUTES les œuvres (des dizaines de Mo).
+        // Le détail d'une œuvre (?artwork_id=) et la modification (?full=1) renvoient tout.
+        $full = isset($_GET['full']) && $_GET['full'] === '1';
+
+        // ?ids=1,2,3 : seulement ces œuvres (ex. vérifier le panier), vendues comprises
+        $ids = [];
+        if (!empty($_GET['ids'])) {
+            $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', explode(',', (string) $_GET['ids']))))), 0, 100);
+            $includeSold = true;
+        }
+        $idsSql = $ids ? ' AND id IN (' . implode(',', $ids) . ')' : '';
+
         // ==================== PAGINATION ====================
         // Paramètres de pagination pour le chargement progressif
         $limit = isset($_GET['limit']) ? (int)$_GET['limit'] : 9999; // Par défaut : tout charger
@@ -81,6 +94,7 @@ try {
             $sql = "SELECT $cols FROM artworks WHERE status = 'publiée' AND (is_sold IS NULL OR is_sold = FALSE)";
         }
 
+        $sql .= $idsSql;
         $params = [];
         
         // 🔐 Filtrer par artist_id si fourni
@@ -118,7 +132,7 @@ try {
         $oeuvres = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         // Formater chaque œuvre
-        $formatted = array_map('formatArtwork', $oeuvres);
+        $formatted = array_map(function ($o) use ($full) { return formatArtwork($o, $full); }, $oeuvres);
         
         // Compter le nombre total d'œuvres (pour savoir s'il reste des données)
         // Reconstruire la requête COUNT avec les mêmes conditions
@@ -130,6 +144,8 @@ try {
             $countSql = "SELECT COUNT(*) as total FROM artworks WHERE status = 'publiée' AND (is_sold IS NULL OR is_sold = FALSE)";
         }
         
+        $countSql .= $idsSql;
+
         // Ajouter le même filtre artist_id si présent
         if (isset($_GET['artist_id']) && !empty($_GET['artist_id'])) {
             $artistId = $_GET['artist_id'];
@@ -165,6 +181,9 @@ try {
         if (isset($_GET['artist_id']) && !empty($_GET['artist_id'])) {
             $response['filtered_by'] = 'artist_id: ' . $_GET['artist_id'];
         }
+        if ($ids) {
+            $response['artworks'] = $formatted;   // alias attendu par la vérification du panier
+        }
         if ($isAdmin) {
             $response['mode'] = 'admin (tous statuts)';
         }
@@ -180,7 +199,7 @@ try {
 }
 
 // Fonction de formatage des œuvres
-function formatArtwork($oeuvre) {
+function formatArtwork($oeuvre, $full = true) {
     // Gérer les dimensions
     $dimensions = null;
     if (!empty($oeuvre['width']) || !empty($oeuvre['height']) || !empty($oeuvre['depth'])) {
@@ -210,6 +229,18 @@ function formatArtwork($oeuvre) {
     }
     // Nettoyer les entrées vides
     $allPhotos = array_values(array_filter($allPhotos));
+    $photosCount = count($allPhotos);
+    if (!$full) {
+        // Mode liste : on garde la couverture et les photos « adresse » (courtes), mais pas les
+        // autres photos base64 (chacune pèse des centaines de Ko).
+        $light = [];
+        foreach ($allPhotos as $i => $ph) {
+            if ($i === 0 || !is_string($ph) || strncmp($ph, 'data:', 5) !== 0) {
+                $light[] = $ph;
+            }
+        }
+        $allPhotos = $light;
+    }
     $firstPhoto = $allPhotos[0] ?? null;
     
     // Construire l'objet formaté
@@ -233,7 +264,8 @@ function formatArtwork($oeuvre) {
         'status' => $oeuvre['status'] ?? 'active',
         'image' => $firstPhoto,
         'image_url' => $firstPhoto,
-        'photos' => $allPhotos,  // ✅ FIX : tableau complet pour le carrousel
+        'photos' => $allPhotos,  // ✅ FIX : tableau complet pour le carrousel (allégé en mode liste)
+        'photos_count' => $photosCount,
         'created_at' => $oeuvre['created_at'] ?? null,
         'weight_g'   => isset($oeuvre['weight_g']) ? intval($oeuvre['weight_g']) : 0,
         // ✅ FIX : retourner is_sold pour que le front puisse filtrer la galerie correctement

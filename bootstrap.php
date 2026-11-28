@@ -81,6 +81,28 @@ function arkylSendCors(): void {
     header('X-Content-Type-Options: nosniff');
 }
 
+// ── Garde-fous : taille maximale des images reçues en base64 ──────────
+// Le site réduit lui-même les images avant l'envoi (voir ArkylImages dans app.js) ;
+// ces limites protègent la base si un ancien navigateur, ou un envoi détourné,
+// tentait d'y stocker une image de plusieurs Mo.
+// Les valeurs sont en caractères du texte base64 (≈ 4/3 du poids réel de l'image).
+const ARKYL_MAX_IMG_ARTWORK = 1300000;  // photo d'œuvre   ≈ 950 Ko
+const ARKYL_MAX_IMG_AVATAR  = 250000;   // photo de profil ≈ 180 Ko
+const ARKYL_MAX_IMG_NEWS    = 1300000;  // image d'actualité
+const ARKYL_MAX_IMG_PROOF   = 1500000;  // preuve d'expédition
+const ARKYL_MAX_PHOTOS      = 8;        // photos par œuvre
+
+/** Refuse (avec un message clair) une image trop lourde. Les adresses http(s) sont toujours courtes. */
+function arkylCheckImage($value, int $max, string $label): void {
+    if (!is_string($value) || $value === '') {
+        return;
+    }
+    if (strlen($value) > $max) {
+        $mo = number_format(strlen($value) / 1048576, 1, ',', '');
+        throw new Exception("$label est trop lourde ($mo Mo). Rechargez la page puis réessayez : le site réduit maintenant les images automatiquement.");
+    }
+}
+
 /** Réponse JSON d'erreur + arrêt. */
 function arkylJsonError(int $status, string $message, array $extra = []): void {
     while (ob_get_level() > 0) {

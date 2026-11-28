@@ -65,6 +65,21 @@ try {
         if (empty($photosArr) && !empty($body['media_url'])) {
             $photosArr = [$body['media_url']];
         }
+        // 🛡️ Les médias d'une publication sont des adresses (Cloudinary), jamais de gros fichiers en base
+        if (!is_array($photosArr) || count($photosArr) > 12) {
+            echo json_encode(['success' => false, 'error' => 'Trop de médias (12 maximum par publication).']); exit;
+        }
+        foreach (array_merge($photosArr, [$body['media_url'] ?? '']) as $m) {
+            if (is_string($m) && strlen($m) > ARKYL_MAX_IMG_ARTWORK) {
+                echo json_encode(['success' => false, 'error' => 'Un média est trop lourd pour être enregistré. Rechargez la page puis réessayez.']); exit;
+            }
+        }
+        // La photo de profil n'est recopiée dans la publication que si elle est légère
+        // (avant, une photo de plusieurs Mo était dupliquée dans chaque publication).
+        $postAvatar = (string) ($body['artist_avatar'] ?? '');
+        if (strlen($postAvatar) > ARKYL_MAX_IMG_AVATAR) {
+            $postAvatar = '';
+        }
         $stmt = $db->prepare("
             INSERT INTO artist_posts
                 (id, artist_id, artist_name, artist_avatar, media_url, media_type, photos, caption, likes, comments, created_at)
@@ -76,7 +91,7 @@ try {
             ':id'            => $id,
             ':artist_id'     => !empty($body['artist_id']) ? arkylActorId($body['artist_id'], false) : (arkylArtistId($authP) ?? (string) $authP['sub']),   // doit appartenir au compte connecté
             ':artist_name'   => $body['artist_name']   ?? 'Artiste',
-            ':artist_avatar' => $body['artist_avatar']  ?? '',
+            ':artist_avatar' => $postAvatar,
             ':media_url'     => $body['media_url']     ?? '',
             ':media_type'    => $body['media_type']    ?? 'image',
             ':photos'        => json_encode($photosArr, JSON_UNESCAPED_UNICODE),

@@ -79,6 +79,201 @@ function safeUrl(value) {
             if (btn) btn.style.display = 'none';
         });
 
+        // ======================== NOTIFICATIONS SUR LE TÉLÉPHONE (Web Push) ========================
+        // Une fois activées sur un appareil, l'artiste, le client et l'admin y reçoivent les étapes des
+        // commandes (même application fermée), en plus de la cloche de l'application et des e-mails.
+        window.ArkylPush = (function () {
+            const API = '/api_push.php';
+            const KEY_STORE = 'arkyl_push_key';
+            const LATER_STORE = 'arkyl_push_banner_later';
+            const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+
+            function supported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+            /** 'default' | 'granted' | 'denied' | 'ios-install' (iPhone : installer l'appli d'abord) | 'unsupported' */
+            function state() {
+                if (!supported()) return (isIOS && !isStandalone) ? 'ios-install' : 'unsupported';
+                return Notification.permission;
+            }
+            function ls(k, v) {
+                try {
+                    if (v === undefined) return localStorage.getItem(k);
+                    if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+                } catch (e) { return null; }
+            }
+            function b64ToBytes(b64u) {
+                const raw = atob((b64u + '='.repeat((4 - b64u.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+                return Uint8Array.from(raw, c => c.charCodeAt(0));
+            }
+            async function serverKey() {
+                const d = await (await fetch(API + '?action=public_key')).json();
+                if (!d.success || !d.key) throw new Error('clé du serveur indisponible');
+                return d.key;
+            }
+            async function registration() {
+                const reg = (await navigator.serviceWorker.getRegistration('/')) || (await navigator.serviceWorker.register('/service-worker.js', { scope: '/' }));
+                await navigator.serviceWorker.ready;
+                return reg;
+            }
+            async function subscription(reg, key) {
+                let sub = await reg.pushManager.getSubscription();
+                // Clé du serveur changée : l'ancien abonnement ne fonctionne plus, on le refait
+                if (sub && ls(KEY_STORE) && ls(KEY_STORE) !== key) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+                if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+                ls(KEY_STORE, key);
+                return sub;
+            }
+            async function save(sub) {
+                const r = await fetch(API + '?action=subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) });
+                const d = await r.json().catch(() => null);
+                if (!d || !d.success) throw new Error((d && (d.error || d.message)) || 'enregistrement refusé');
+            }
+
+            /** « Activer » : autorisation du téléphone puis abonnement de cet appareil. */
+            async function enable() {
+                const s = state();
+                if (s === 'ios-install') { showToast('📱 Sur iPhone : touchez Partager ⬆️ puis « Sur l\'écran d\'accueil », ouvrez ARKYL depuis l\'icône, puis activez les notifications.'); return false; }
+                if (s === 'unsupported') { showToast('⚠️ Ce navigateur ne gère pas les notifications. Utilisez Chrome, ou installez l\'application.'); return false; }
+                if (!currentUser) { showToast('🔐 Connectez-vous d\'abord pour recevoir vos notifications.'); return false; }
+                try {
+                    const perm = await Notification.requestPermission();
+                    if (perm !== 'granted') {
+                        showToast(perm === 'denied' ? '🔕 Notifications bloquées : autorisez-les dans les réglages du navigateur pour ce site.' : '🔕 Notifications non activées.');
+                        refreshUI();
+                        return false;
+                    }
+                    await save(await subscription(await registration(), await serverKey()));
+                    hideBanner();
+                    refreshUI();
+                    showToast('🔔 Notifications activées sur cet appareil !');
+                    fetch(API + '?action=test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+                    return true;
+                } catch (e) {
+                    console.warn('Notifications :', e);
+                    showToast('❌ Activation impossible : ' + (e.message || e));
+                    return false;
+                }
+            }
+
+            async function disable() {
+                try {
+                    const reg = await navigator.serviceWorker.getRegistration('/');
+                    const sub = reg && await reg.pushManager.getSubscription();
+                    if (sub) {
+                        await fetch(API + '?action=unsubscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+                        await sub.unsubscribe();
+                    }
+                } catch (e) { /* rien à faire */ }
+                refreshUI();
+                showToast('🔕 Notifications désactivées sur cet appareil.');
+            }
+
+            /** Connexion : rattache l'appareil à la personne (déjà autorisé) ou propose d'activer. */
+            async function onLogin() {
+                refreshUI();
+                const s = state();
+                if (s === 'granted') {
+                    try { await save(await subscription(await registration(), await serverKey())); }
+                    catch (e) { console.warn('Notifications (rattachement) :', e); }
+                } else if (s === 'default' || s === 'ios-install') {
+                    maybeShowBanner();
+                }
+            }
+
+            /** Déconnexion : cet appareil ne reçoit plus les messages de cette personne. */
+            function onLogout() {
+                try {
+                    hideBanner();
+                    if (!supported() || Notification.permission !== 'granted') return;
+                    const token = window.ArkylAPI && window.ArkylAPI.getToken();   // lu AVANT que la session soit effacée
+                    if (!token) return;
+                    navigator.serviceWorker.getRegistration('/')
+                        .then(reg => reg && reg.pushManager.getSubscription())
+                        .then(sub => sub && fetch(API + '?action=unsubscribe', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                            body: JSON.stringify({ endpoint: sub.endpoint })
+                        }))
+                        .catch(() => {});
+                } catch (e) { /* rien à faire */ }
+            }
+
+            function hideBanner() { const b = document.getElementById('arkylPushBanner'); if (b) b.remove(); }
+
+            function maybeShowBanner() {
+                if (!currentUser || document.getElementById('arkylPushBanner')) return;
+                const later = parseInt(ls(LATER_STORE) || '0', 10);
+                if (later && Date.now() - later < 7 * 86400000) return;   // « Plus tard » : reproposé dans 7 jours
+                const s = state();
+                if (s !== 'default' && s !== 'ios-install') return;
+                const msg = s === 'ios-install'
+                    ? 'Sur iPhone : touchez Partager ⬆️ puis « Sur l\'écran d\'accueil », ouvrez ARKYL depuis l\'icône et activez les notifications.'
+                    : currentUser.isAdmin ? 'Soyez prévenu(e) ici des nouvelles commandes, des remboursements et des paiements d\'artistes à faire.'
+                    : currentUser.isArtist ? 'Soyez prévenu(e) ici dès qu\'un client commande une de vos œuvres, puis à chaque étape jusqu\'à la livraison.'
+                    : 'Suivez vos commandes ici : paiement confirmé, expédition, livraison, remboursement.';
+                const el = document.createElement('div');
+                el.id = 'arkylPushBanner';
+                el.setAttribute('role', 'dialog');
+                el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9998;max-width:520px;margin:0 auto;background:#241c17;color:#fff;border:1px solid rgba(212,175,55,0.5);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,0.35);font-size:14px;line-height:1.5;';
+                el.innerHTML = '<div style="font-weight:700;margin-bottom:6px;">🔔 Notifications sur ce téléphone</div>'
+                    + '<div style="opacity:0.88;">' + escapeHtml(msg) + '</div>'
+                    + '<div style="display:flex;gap:10px;margin-top:12px;justify-content:flex-end;">'
+                    + '<button type="button" data-later style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,0.3);border-radius:10px;padding:8px 14px;cursor:pointer;">Plus tard</button>'
+                    + (s === 'ios-install' ? '' : '<button type="button" data-ok style="background:#c46a4b;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-weight:700;cursor:pointer;">Activer</button>')
+                    + '</div>';
+                el.querySelector('[data-later]').onclick = () => { ls(LATER_STORE, String(Date.now())); hideBanner(); };
+                const ok = el.querySelector('[data-ok]');
+                if (ok) ok.onclick = () => enable();
+                document.body.appendChild(el);
+            }
+
+            /** Entrée « Notifications » du menu utilisateur. */
+            function refreshUI() {
+                const item = document.getElementById('pushMenuBtn');
+                const label = document.getElementById('pushMenuLabel');
+                if (!item || !label) return;
+                item.style.display = currentUser ? 'flex' : 'none';
+                const s = state();
+                label.textContent = s === 'granted' ? 'Notifications activées ✓' : s === 'denied' ? 'Notifications bloquées' : 'Activer les notifications';
+            }
+
+            async function menuClick() {
+                const dd = document.getElementById('userMenuDropdown');
+                if (dd) dd.classList.remove('show');
+                const s = state();
+                if (s === 'granted') {
+                    const reg = await navigator.serviceWorker.getRegistration('/');
+                    const sub = reg && await reg.pushManager.getSubscription();
+                    if (sub) {
+                        if (confirm('Les notifications sont activées sur cet appareil.\n\nVoulez-vous les désactiver ?')) await disable();
+                        return;
+                    }
+                }
+                if (s === 'denied') {
+                    showToast('🔕 Notifications bloquées : autorisez-les dans les réglages du navigateur (cadenas 🔒 à côté de l\'adresse), puis réessayez.');
+                    return;
+                }
+                await enable();
+            }
+
+            return { supported, state, enable, disable, onLogin, onLogout, refreshUI, menuClick };
+        })();
+
+        // Clic sur une notification ou un e-mail : /?ouvrir=commandes → la page des commandes de la personne
+        (function () {
+            let params;
+            try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
+            if (params.get('ouvrir') !== 'commandes') return;
+            try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* ignoré */ }
+            window.addEventListener('load', () => setTimeout(() => {
+                if (!currentUser) { showToast('🔐 Connectez-vous pour voir vos commandes.'); return; }
+                if (currentUser.isAdmin) navigateTo('adminOrders');
+                else if (currentUser.isArtist && typeof goToArtistSpace === 'function') {
+                    Promise.resolve(goToArtistSpace()).then(() => setTimeout(() => showArtistSection('sales'), 500));
+                } else navigateTo('orders');
+            }, 1500));
+        })();
+
         // ── FIX : Favicon dynamique — évite le 404 serveur ──
         (function injectFavicon() {
             if (document.querySelector('link[rel="icon"]')) return;
@@ -1212,6 +1407,10 @@ function safeUrl(value) {
                 console.log('✅ Déconnexion Google effectuée');
             }
             
+            // Cet appareil ne doit plus recevoir les notifications de ce compte
+            if (window.ArkylPush) window.ArkylPush.onLogout();
+            window._arkylPushUser = null;
+
             // Déconnecter le compte utilisateur
             if (window.ArkylAPI) window.ArkylAPI.clearToken();   // supprime le jeton de session
             currentUser = null;
@@ -1303,6 +1502,13 @@ function safeUrl(value) {
             const userMenuType = document.getElementById('userMenuType');
 
             if (currentUser) {
+                // Notifications sur le téléphone : rattacher cet appareil, ou proposer de les activer
+                const pushId = String(currentUser.id || currentUser.googleId || currentUser.email || '');
+                if (window.ArkylPush && window._arkylPushUser !== pushId) {
+                    window._arkylPushUser = pushId;
+                    setTimeout(() => window.ArkylPush.onLogin(), 2000);
+                }
+                if (window.ArkylPush) window.ArkylPush.refreshUI();
                 // Show profile, hide login
                 loginBtn.style.display = 'none';
                 profileBtn.style.display = 'flex';

@@ -19,6 +19,8 @@ Images
 Les images sont réduites dans le navigateur avant tout envoi (ArkylImages dans app.js : 2000 px maximum pour les œuvres, WebP ou JPEG de bonne qualité, jusqu'à 60 Mo en entrée), puis envoyées sur Cloudinary : la base ne garde qu'une adresse. Si Cloudinary est injoignable, l'image déjà réduite est enregistrée en base. Le serveur refuse toute image trop lourde (constantes ARKYL_MAX_IMG_* de bootstrap.php). Dans les listes, la galerie utilise des miniatures Cloudinary ; l'API ne renvoie plus toutes les photos de toutes les œuvres (?full=1 ou ?artwork_id= pour tout obtenir).
 Publication
 Rien n'est annoncé « publié » avant que le serveur l'ait accepté (œuvres, profil, publications, actualités) ; en cas d'échec, un message clair s'affiche et la fenêtre reste ouverte.
+Notifications
+À chaque étape d'une commande (paiement, expédition, réception, paiement de l'artiste, annulation, remboursement), le client, l'artiste et l'admin sont prévenus dans l'application (cloche), sur leur téléphone (Web Push, après « 🔔 Activer les notifications » ; sur iPhone, l'application doit d'abord être ajoutée à l'écran d'accueil) et par e-mail (service Brevo : BREVO_API_KEY + MAIL_FROM). Code : push_helper.php, mail_helper.php, notify_helpers.php, api_push.php.
 Mettre en route
 Migrer / créer la base : docs/MIGRATION_SUPABASE.md
 Local (avec PHP installé) :

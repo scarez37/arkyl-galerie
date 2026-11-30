@@ -330,6 +330,27 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 -- ─── INDEX ──────────────────────────────────────────────────────────
+-- ─── NOTIFICATIONS SUR LE TÉLÉPHONE (Web Push) ──────────────────────
+-- Un abonnement par appareil, rattaché aux identifiants de la personne connectée (ou « admin »).
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id              SERIAL PRIMARY KEY,
+    endpoint        TEXT UNIQUE NOT NULL,
+    p256dh          TEXT NOT NULL,
+    auth            TEXT NOT NULL,
+    user_keys       TEXT[] NOT NULL DEFAULT '{}',
+    user_agent      TEXT,
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    last_success_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_push_user_keys ON push_subscriptions USING GIN (user_keys);
+
+-- Réglages internes du site (ex. clés de notification) : jamais lisibles depuis Internet (voir RLS)
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        VARCHAR(100) PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_artworks_artist_id   ON artworks (artist_id);
 CREATE INDEX IF NOT EXISTS idx_artworks_is_sold     ON artworks (is_sold);
 CREATE INDEX IF NOT EXISTS idx_cart_user_id         ON cart (user_id);

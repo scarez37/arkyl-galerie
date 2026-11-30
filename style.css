@@ -673,7 +673,9 @@
 
         body {
             font-family: 'Helvetica Neue', Arial, sans-serif;
-            background: linear-gradient(135deg, #8B5E3C 0%, #C46A4B 50%, #D4A574 100%);
+            /* Fond éclairci d'environ 10 % (avant : #8B5E3C → #C46A4B → #D4A574), même ambiance terre cuite,
+               en gardant un contraste suffisant pour le texte blanc */
+            background: linear-gradient(135deg, #9C6B48 0%, #CD7756 50%, #DDB083 100%);
             min-height: 100vh;
             background-attachment: fixed;
             color: white;

@@ -171,6 +171,16 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
         error_log('ARKYL notifyArtists : ' . $e->getMessage());
     }
 
+    // Client : confirmation de paiement ; administrateurs : nouvelle commande (appli, téléphone, e-mail)
+    $montant = number_format($subtotal_fcfa + $shipping_cost, 0, ',', ' ');
+    arkylNotifyClient($db, ['id' => $newId, 'order_number' => $order_id, 'user_id' => $user_id, 'user_email' => $user_email, 'user_name' => $user_name],
+        'paid', '✅ Commande confirmée — ' . $order_id,
+        'Merci ! Votre paiement de ' . $montant . ' FCFA est bien reçu. Il reste sécurisé par ARKYL jusqu\'à la réception de votre œuvre. '
+        . 'L\'artiste prépare l\'expédition : vous serez prévenu(e) à chaque étape.');
+    arkylNotifyAdmins($db, '🛒 Nouvelle commande — ' . $order_id,
+        ($user_name ?: 'Un client') . ' a payé ' . $montant . ' FCFA (' . count($cartItems) . ' œuvre(s)). Les fonds sont en séquestre jusqu\'à la réception.',
+        true, 'new_order-' . $order_id);
+
     error_log("ARKYL commande $order_id créée (id $newId) — " . count($cartItems) . ' article(s)');
     return ['status' => 'created', 'order_id' => $newId, 'order_number' => $order_id, 'reason' => null];
 }

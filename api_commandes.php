@@ -702,6 +702,9 @@ function handleApiPost() {
                         'Bonne nouvelle ! Votre commande ' . ($row['order_number'] ?? '') . ' a été expédiée.'
                         . ($tracking ? ' N° de suivi : ' . $tracking . '.' : '')
                         . ' Confirmez la réception dès que le colis arrive. Sans réclamation sous 21 jours, la réception sera considérée comme confirmée.');
+                    arkylNotifyAdmins($db, '🚚 Commande expédiée — ' . $row['order_number'],
+                        'L\'artiste a expédié la commande ' . $row['order_number'] . ($tracking ? ' (suivi : ' . $tracking . ')' : '') . '.',
+                        false, 'shipped-' . $row['order_number']);
                 }
                 $fullStmt = $db->prepare("
                     SELECT o.*, COALESCE(
@@ -757,6 +760,9 @@ function handleApiPost() {
                     $isAdm ? 'admin' : 'client');
                 arkylNotifyOrderArtists($db, $row, 'reception_confirmed', '🎉 Réception confirmée !',
                     'Le client a bien reçu la commande #' . $row['order_number'] . '. L\'administrateur ARKYL va vous verser vos fonds. Merci pour cette belle vente !');
+                arkylNotifyAdmins($db, '💰 Artiste à payer — ' . $row['order_number'],
+                    'Réception confirmée pour la commande ' . $row['order_number'] . ' : versez sa part à l\'artiste depuis la trésorerie.',
+                    true, 'a_payer-' . $row['order_number']);
             }
             echo json_encode(['success' => (bool) $row, 'order_number' => $row['order_number'] ?? $order['order_number'],
                               'error' => $row ? null : 'La commande a changé entre-temps, rechargez la page.']);
@@ -829,7 +835,14 @@ function handleApiPost() {
                 'Votre commande ' . $o['order_number'] . ' a été annulée (motif : ' . $raison . '). '
                 . 'Vous serez remboursé(e) intégralement : l\'administrateur ARKYL s\'en occupe.');
             arkylNotifyOrderArtists($db, $o, 'cancelled', '❌ Commande annulée — #' . $o['order_number'],
-                'La commande #' . $o['order_number'] . ' a été annulée (motif : ' . $raison . '). L\'administrateur rembourse le client.');
+                'La commande #' . $o['order_number'] . ' a été annulée (motif : ' . $raison . '). L\'administrateur rembourse le client.',
+                $by === 'admin');
+            if ($by !== 'admin') {
+                arkylNotifyAdmins($db, '💸 Remboursement à faire — ' . $o['order_number'],
+                    'L\'artiste a annulé la commande ' . $o['order_number'] . ' (motif : ' . $raison . '). Remboursez le client ('
+                    . number_format((float) $o['total'], 0, ',', ' ') . ' FCFA) depuis « Gestion des commandes ».',
+                    true, 'a_rembourser-' . $o['order_number']);
+            }
 
             echo json_encode(['success' => true, 'escrow_status' => 'annulée_a_rembourser', 'remise_en_vente' => $relist]);
             return;
@@ -918,7 +931,7 @@ function handleApiPost() {
                 'Votre commande ' . $o['order_number'] . ' a été remboursée (' . $montant . ' FCFA). '
                 . ($mode === 'stripe' ? 'Le montant réapparaît sur votre carte sous 5 à 10 jours ouvrés.' : 'Référence : ' . $reference . '.'));
             arkylNotifyOrderArtists($db, $o, 'refunded', '↩️ Client remboursé — #' . $o['order_number'],
-                'Le client de la commande #' . $o['order_number'] . ' a été remboursé par l\'administrateur.');
+                'Le client de la commande #' . $o['order_number'] . ' a été remboursé par l\'administrateur.', false);
 
             echo json_encode(['success' => true, 'mode' => $mode, 'refund_id' => $refundId, 'amount' => (float) $o['total']]);
             return;
@@ -1046,13 +1059,18 @@ function handleApiPost() {
                 ");
                 $methodLabel = $payment_method ?: 'virement';
                 $refLabel    = $payment_reference ? " (Réf: $payment_reference)" : '';
+                $emailOf = $db->prepare('SELECT email FROM artists WHERE id::text = :id LIMIT 1');
                 foreach ($versements as $v) {
+                    $titre = '💰 Fonds virés — ' . number_format($v['total'], 0, ',', ' ') . ' FCFA';
+                    $texte = "L'admin a confirmé le virement de " . number_format($v['total'], 0, ',', ' ')
+                        . " FCFA pour la commande #{$orderNum} via {$methodLabel}{$refLabel}.";
                     $notif->execute([
                         ':aid' => $v['artist_id'], ':aname' => $v['artist_name'], ':oid' => $dbOrderId, ':onum' => $orderNum,
-                        ':title'   => '💰 Fonds virés — ' . number_format($v['total'], 0, ',', ' ') . ' FCFA',
-                        ':message' => "L'admin a confirmé le virement de " . number_format($v['total'], 0, ',', ' ')
-                            . " FCFA pour la commande #{$orderNum} via {$methodLabel}{$refLabel}.",
+                        ':title' => $titre, ':message' => $texte,
                     ]);
+                    $emailOf->execute([':id' => (string) $v['artist_id']]);
+                    arkylDeliver($db, [(string) $v['artist_id']], $emailOf->fetchColumn() ?: null, $titre, $texte,
+                                 true, 'fonds-' . $orderNum, (string) ($v['artist_name'] ?? ''));
                 }
             } catch (Throwable $e) {
                 error_log('ARKYL notification versement : ' . $e->getMessage());
@@ -1291,51 +1309,6 @@ function arkylAddTimeline(PDO $db, int $orderId, string $status, string $note, s
        ->execute([':oid' => $orderId, ':st' => $status, ':note' => $note, ':role' => $role]);
 }
 
-/** Notification visible par l'acheteur (cloche « mes commandes »). Ne bloque jamais l'action. */
-function arkylNotifyClient(PDO $db, array $order, string $type, string $title, string $message): void {
-    try {
-        $db->exec("
-            CREATE TABLE IF NOT EXISTS client_notifications (
-                id SERIAL PRIMARY KEY, user_id VARCHAR(255), type VARCHAR(100) DEFAULT 'shipped',
-                order_id INTEGER, order_number VARCHAR(255), title VARCHAR(255), message TEXT,
-                is_read BOOLEAN DEFAULT FALSE, created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-            )
-        ");
-        $db->prepare("
-            INSERT INTO client_notifications (user_id, type, order_id, order_number, title, message)
-            VALUES (:uid, :type, :oid, :onum, :title, :msg)
-        ")->execute([
-            ':uid' => (string) ($order['user_id'] ?? ''), ':type' => $type,
-            ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
-            ':title' => $title, ':msg' => $message,
-        ]);
-    } catch (Throwable $e) {
-        error_log('ARKYL notification client : ' . $e->getMessage());
-    }
-}
-
-/** Notifie TOUS les artistes d'une commande. Ne bloque jamais l'action. */
-function arkylNotifyOrderArtists(PDO $db, array $order, string $type, string $title, string $message): void {
-    try {
-        ensureNotificationsTable($db);
-        $st = $db->prepare("SELECT DISTINCT artist_id, artist_name FROM order_items WHERE order_id = :oid AND (artist_id IS NOT NULL OR artist_name IS NOT NULL)");
-        $st->execute([':oid' => (int) $order['id']]);
-        $ins = $db->prepare("
-            INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
-            VALUES (:aid, :aname, :type, :oid, :onum, :title, :msg)
-        ");
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $a) {
-            $ins->execute([
-                ':aid' => $a['artist_id'], ':aname' => $a['artist_name'], ':type' => $type,
-                ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
-                ':title' => $title, ':msg' => $message,
-            ]);
-        }
-    } catch (Throwable $e) {
-        error_log('ARKYL notification artistes : ' . $e->getMessage());
-    }
-}
-
 /**
  * Libération automatique promise aux clients et aux artistes : 21 jours après l'expédition sans
  * réclamation, la réception est considérée comme confirmée (l'artiste peut alors être payé).
@@ -1355,6 +1328,11 @@ function arkylAutoReleaseExpired(PDO $db): void {
                 'Réception confirmée automatiquement : 21 jours après l\'expédition sans réclamation du client', 'system');
             arkylNotifyOrderArtists($db, $o, 'reception_confirmed', '📬 Réception confirmée (automatique)',
                 'Aucune réclamation 21 jours après l\'expédition de la commande #' . $o['order_number'] . ' : l\'administrateur va vous verser vos fonds.');
+            arkylNotifyClient($db, $o, 'delivered', '📬 Commande ' . $o['order_number'] . ' clôturée',
+                'Sans réclamation de votre part 21 jours après l\'expédition, la réception de votre commande est considérée comme confirmée. Merci pour votre achat !');
+            arkylNotifyAdmins($db, '💰 Artiste à payer — ' . $o['order_number'],
+                'Réception confirmée automatiquement (21 jours sans réclamation) : versez sa part à l\'artiste depuis la trésorerie.',
+                true, 'a_payer-' . $o['order_number']);
         }
     } catch (Throwable $e) {
         error_log('ARKYL libération automatique : ' . $e->getMessage());

@@ -11,7 +11,7 @@ Options -Indexes
 DirectoryIndex index.php index.html
 
 # 3) Fichiers internes : jamais servis (config, outils, documentation, SQL…)
-<FilesMatch "(?i)^(composer\.(json|lock)|Dockerfile|render\.yaml|vercel\.json|router\.php|db_config\.php|bootstrap\.php|auth_helper\.php|cors_helper\.php|cors_init\.php|notify_helpers\.php|stripe_order_helper\.php)$">
+<FilesMatch "(?i)^(composer\.(json|lock)|Dockerfile|render\.yaml|vercel\.json|router\.php|db_config\.php|bootstrap\.php|auth_helper\.php|cors_helper\.php|cors_init\.php|notify_helpers\.php|stripe_order_helper\.php|push_helper\.php|mail_helper\.php)$">
     Require all denied
 </FilesMatch>
 <FilesMatch "(?i)\.(sql|md|lock|ya?ml|sh|log|env|bak)$">

@@ -7,6 +7,9 @@
  * FIX : colonne 'type' ajoutée dans artist_notifications (était absente du schéma)
  */
 
+require_once __DIR__ . '/push_helper.php';   // notifications sur le téléphone
+require_once __DIR__ . '/mail_helper.php';   // e-mails (Brevo)
+
 if (!function_exists('COALESCE_str')) {
     function COALESCE_str($val) {
         return $val === null ? '' : (string)$val;
@@ -37,6 +40,110 @@ function ensureNotificationsTable($db) {
     try {
         $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'");
     } catch (Exception $e) { /* colonne déjà présente */ }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Centre de notifications : chaque message part à la fois
+//   • dans l'application (cloche),  • sur le téléphone (Web Push),  • par e-mail (si demandé).
+// Aucune de ces fonctions ne lève d'exception : une notification ratée ne bloque jamais une commande.
+// ═══════════════════════════════════════════════════════════════════
+
+/** Adresse publique du site (liens des e-mails). */
+function arkylSiteUrl(): string {
+    return rtrim(getenv('APP_URL') ?: 'https://arkyl-galerie.vercel.app', '/');
+}
+
+/** Lien qui ouvre directement la bonne page des commandes (client, artiste ou admin). */
+const ARKYL_LIEN_COMMANDES = '/?ouvrir=commandes';
+
+/** Téléphone + e-mail pour une personne. */
+function arkylDeliver(PDO $db, array $pushKeys, ?string $email, string $title, string $message,
+                      bool $sendEmail = true, string $tag = '', string $toName = ''): void {
+    try {
+        arkylPushToKeys($db, $pushKeys, $title, $message, ARKYL_LIEN_COMMANDES, $tag);
+    } catch (Throwable $e) {
+        error_log('ARKYL notification téléphone : ' . $e->getMessage());
+    }
+    if ($sendEmail && $email) {
+        try {
+            arkylSendEmail($email, $title, arkylEmailTemplate($title, $message, arkylSiteUrl() . ARKYL_LIEN_COMMANDES, 'Voir ma commande'), $toName);
+        } catch (Throwable $e) {
+            error_log('ARKYL notification e-mail : ' . $e->getMessage());
+        }
+    }
+}
+
+/** Acheteur d'une commande : appli + téléphone + e-mail. */
+function arkylNotifyClient(PDO $db, array $order, string $type, string $title, string $message, bool $email = true): void {
+    try {
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS client_notifications (
+                id SERIAL PRIMARY KEY, user_id VARCHAR(255), type VARCHAR(100) DEFAULT 'shipped',
+                order_id INTEGER, order_number VARCHAR(255), title VARCHAR(255), message TEXT,
+                is_read BOOLEAN DEFAULT FALSE, created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            )
+        ");
+        // Compléter la commande si l'appelant n'a qu'une partie des colonnes
+        if (!array_key_exists('user_email', $order) || !array_key_exists('user_id', $order)) {
+            $st = $db->prepare('SELECT id, order_number, user_id, user_email, user_name FROM orders WHERE id = :id');
+            $st->execute([':id' => (int) $order['id']]);
+            $order = ($st->fetch(PDO::FETCH_ASSOC) ?: []) + $order;
+        }
+        $db->prepare("
+            INSERT INTO client_notifications (user_id, type, order_id, order_number, title, message)
+            VALUES (:uid, :type, :oid, :onum, :title, :msg)
+        ")->execute([
+            ':uid' => (string) ($order['user_id'] ?? ''), ':type' => $type,
+            ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
+            ':title' => $title, ':msg' => $message,
+        ]);
+        arkylDeliver($db, [(string) ($order['user_id'] ?? '')], $order['user_email'] ?? null, $title, $message,
+                     $email, $type . '-' . ($order['order_number'] ?? ''), (string) ($order['user_name'] ?? ''));
+    } catch (Throwable $e) {
+        error_log('ARKYL notification client : ' . $e->getMessage());
+    }
+}
+
+/** TOUS les artistes d'une commande : appli + téléphone + e-mail. */
+function arkylNotifyOrderArtists(PDO $db, array $order, string $type, string $title, string $message, bool $email = true): void {
+    try {
+        ensureNotificationsTable($db);
+        $st = $db->prepare("
+            SELECT DISTINCT oi.artist_id, oi.artist_name, a.email
+            FROM order_items oi LEFT JOIN artists a ON a.id::text = oi.artist_id
+            WHERE oi.order_id = :oid AND (oi.artist_id IS NOT NULL OR oi.artist_name IS NOT NULL)
+        ");
+        $st->execute([':oid' => (int) $order['id']]);
+        $ins = $db->prepare("
+            INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
+            VALUES (:aid, :aname, :type, :oid, :onum, :title, :msg)
+        ");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $a) {
+            $ins->execute([
+                ':aid' => $a['artist_id'], ':aname' => $a['artist_name'], ':type' => $type,
+                ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
+                ':title' => $title, ':msg' => $message,
+            ]);
+            arkylDeliver($db, [(string) $a['artist_id']], $a['email'] ?? null, $title, $message,
+                         $email, $type . '-' . ($order['order_number'] ?? ''), (string) ($a['artist_name'] ?? ''));
+        }
+    } catch (Throwable $e) {
+        error_log('ARKYL notification artistes : ' . $e->getMessage());
+    }
+}
+
+/** Administrateurs : téléphone (tous leurs appareils) + e-mail (ADMIN_EMAILS). */
+function arkylNotifyAdmins(PDO $db, string $title, string $message, bool $email = true, string $tag = ''): void {
+    try {
+        arkylPushToKeys($db, ['admin'], $title, $message, ARKYL_LIEN_COMMANDES, $tag);
+        if ($email) {
+            foreach (arkylAdminEmails() as $adminEmail) {
+                arkylSendEmail($adminEmail, $title, arkylEmailTemplate($title, $message, arkylSiteUrl() . ARKYL_LIEN_COMMANDES, 'Ouvrir la gestion des commandes'));
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('ARKYL notification admin : ' . $e->getMessage());
+    }
 }
 
 function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, $shippingAddress = '', $shippingName = '') {
@@ -81,10 +188,15 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
             error_log("⚠️ Notification BDD artiste {$artistId} : " . $e->getMessage());
         }
 
+        // ── 2 bis. Notification sur le téléphone de l'artiste ──
+        arkylPushToKeys($db, [$artistId], "🛒 Nouvelle commande — {$orderNumber}",
+            "{$buyerName} a commandé {$titlesStr} (" . number_format($itemsTotal, 0, ',', ' ') . " FCFA). Préparez l'expédition.",
+            ARKYL_LIEN_COMMANDES, 'new_order-' . $orderNumber);
+
         // ── 3. Email à l'artiste ──────────────────────────────────────
         if ($artistEmail) {
             try {
-                $subject = "=?UTF-8?B?" . base64_encode("🎉 ARKYL — Nouvelle commande {$orderNumber}") . "?=";
+                $subject = "🎉 ARKYL — Nouvelle commande {$orderNumber}";
 
                 $itemsHtml = '';
                 foreach ($artistItems as $item) {
@@ -157,13 +269,10 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
 </table>
 </body></html>';
 
-                $headers  = "MIME-Version: 1.0\r\n";
-                $headers .= "Content-Type: text/html; charset=UTF-8\r\n";
-                $headers .= "From: ARKYL Galerie <noreply@arkyl-galerie.com>\r\n";
-                $headers .= "X-Mailer: PHP/" . phpversion();
-
-                mail($artistEmail, $subject, $htmlBody, $headers);
-                error_log("✅ Email commande envoyé à {$artistEmail} pour commande {$orderNumber}");
+                // Avant : mail(), qui échouait sur le serveur (« sendmail: not found ») tout en écrivant « envoyé »
+                if (arkylSendEmail($artistEmail, $subject, $htmlBody, $artistName)) {
+                    error_log("ARKYL e-mail de nouvelle commande envoyé à l'artiste {$artistId} ({$orderNumber})");
+                }
 
             } catch (Exception $e) {
                 error_log("❌ Email artiste {$artistEmail} : " . $e->getMessage());

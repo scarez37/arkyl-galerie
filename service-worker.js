@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v4';
+const CACHE_NAME = 'arkyl-v5';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -101,17 +101,34 @@ self.addEventListener('fetch', event => {
   );
 });
 
-// Notifications push
+// Notifications push (téléphone / ordinateur) — envoyées par le serveur à chaque étape de commande
 self.addEventListener('push', event => {
-  if (!event.data) return;
-  const data = event.data.json();
-  self.registration.showNotification(data.title || 'ARKYL', {
-    body: data.body || 'Nouvelle œuvre disponible !',
-    icon: '/favicon.ico'
-  });
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; }
+  catch (e) { data = { body: event.data ? event.data.text() : '' }; }
+  event.waitUntil(self.registration.showNotification(data.title || 'ARKYL', {
+    body: data.body || '',
+    icon: '/icons/icon-192.png',
+    tag: data.tag || undefined,
+    renotify: !!data.tag,
+    data: { url: data.url || '/' },
+    vibrate: [120, 60, 120]
+  }));
 });
 
+// Toucher la notification : ouvre (ou ramène au premier plan) ARKYL sur la bonne page
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(clients.openWindow(event.notification.data.url));
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of windows) {
+      if (new URL(c.url).origin === self.location.origin) {
+        await c.focus();
+        if ('navigate' in c) { try { await c.navigate(target); } catch (e) { /* page non contrôlée */ } }
+        return;
+      }
+    }
+    await clients.openWindow(target);
+  })());
 });

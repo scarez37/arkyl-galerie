@@ -13,6 +13,12 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
 require_once __DIR__ . '/notify_helpers.php';
 require_once __DIR__ . '/stripe_order_helper.php';
 
+// États du séquestre (voir « Cycle de vie d'une commande » en bas du fichier).
+// Déclarés ICI : en PHP, une constante n'existe qu'une fois sa ligne exécutée, et le routeur ci-dessous s'arrête avant la fin du fichier.
+const ARKYL_ESCROW_ANNULABLE    = ['payée_en_attente', 'expédiée', 'litige'];
+const ARKYL_ESCROW_A_REMBOURSER = ['annulée_a_rembourser', 'refusée', 'litige'];
+const ARKYL_ESCROW_CLOTURE      = ['fonds_libérés', 'remboursée', 'annulée_a_rembourser', 'refusée'];
+
 $method = $_SERVER['REQUEST_METHOD'];
 
 // ─── ROUTER ──────────────────────────────────────────────────────
@@ -92,9 +98,13 @@ function handleApiGet() {
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier VARCHAR(100)");
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_proof_url TEXT");
                 $db->exec("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS artist_id VARCHAR(255)");
+                arkylEnsureOrderColumns($db);
             } catch (Exception $migEx) {
                 error_log('Migration auto orders: ' . $migEx->getMessage());
             }
+
+            // 21 jours après l'expédition sans réclamation → réception confirmée automatiquement
+            arkylAutoReleaseExpired($db);
 
             // ── Construction de la requête SQL avec filtrage direct en BDD ──
             // Pour éviter de tout charger puis filtrer en PHP (fuite de données)
@@ -137,6 +147,10 @@ function handleApiGet() {
                     o.commission_amount, o.artist_payout,
                     o.tracking_number, o.carrier, o.shipping_proof_url,
                     o.created_at, o.updated_at,
+                    o.shipped_at, o.delivered_at,
+                    o.cancel_reason, o.cancelled_by, o.cancelled_at,
+                    o.refund_method, o.refund_reference, o.refund_amount, o.refunded_at,
+                    EXISTS (SELECT 1 FROM artist_payments ap WHERE ap.order_id = o.id) AS payout_done,
                     COALESCE(
                         json_agg(
                             json_build_object(
@@ -198,6 +212,22 @@ function handleApiGet() {
             unset($order);
 
             echo json_encode(['success' => true, 'orders' => $allOrders]);
+            return;
+        }
+
+        // ── action=admin_alerts : ce que l'administrateur doit traiter (badges du menu) ──
+        if ($action === 'admin_alerts') {
+            arkylRequireAdmin();
+            arkylEnsureOrderColumns($db);
+            arkylAutoReleaseExpired($db);
+            $r = $db->query("
+                SELECT
+                    COUNT(*) FILTER (WHERE escrow_status IN ('annulée_a_rembourser', 'refusée', 'litige')) AS a_rembourser,
+                    COUNT(*) FILTER (WHERE escrow_status = 'livrée_confirmée'
+                                       AND NOT EXISTS (SELECT 1 FROM artist_payments ap WHERE ap.order_id = orders.id)) AS a_payer
+                FROM orders
+            ")->fetch(PDO::FETCH_ASSOC);
+            echo json_encode(['success' => true, 'a_rembourser' => (int) $r['a_rembourser'], 'a_payer' => (int) $r['a_payer']]);
             return;
         }
 
@@ -555,40 +585,49 @@ function handleApiPost() {
         foreach ($migrations as $sql) {
             try { $db->exec($sql); } catch (Exception $e) {}
         }
+        arkylEnsureOrderColumns($db);
 
-        // ── update_status (admin) ─────────────────────────────────
+        // ── update_status (admin ; artiste : libellé de suivi seulement) ──
         if ($action === 'update_status') {
-            if (!arkylIsAdmin($auth)) {
-                if (!arkylArtistOwnsOrder($db, $body['order_id'] ?? '', $auth)) {
-                    http_response_code(403);
-                    echo json_encode(['success' => false, 'error' => 'Accès non autorisé à cette commande']);
-                    return;
-                }
-                $body['escrow_status'] = null; // un artiste ne peut pas modifier l'état des fonds
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
+                echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
+                return;
             }
-            // Le rôle et l'auteur inscrits dans l'historique viennent du jeton, pas du navigateur
-            $body['updated_by_role'] = arkylIsAdmin($auth) ? 'admin' : 'artist';
-            $body['updated_by']      = $auth['name'] ?? $auth['email'] ?? 'admin';
-            $order_id     = $body['order_id'] ?? '';
-            $status       = $body['status'] ?? '';
-            $escrow       = $body['escrow_status'] ?? null;
-            $tracking     = $body['tracking_number'] ?? null;
-            $carrier      = $body['carrier'] ?? null;
-            $note         = $body['note'] ?? null;
-            $updated_by   = $body['updated_by'] ?? 'admin';
-            $updated_role = $body['updated_by_role'] ?? 'admin';
-            $proof_url    = $body['shipping_proof_url'] ?? null;
+            $isAdm = arkylIsAdmin($auth);
+            if (!$isAdm && !arkylArtistOwnsOrder($db, $order['id'], $auth)) {
+                http_response_code(403);
+                echo json_encode(['success' => false, 'error' => 'Accès non autorisé à cette commande']);
+                return;
+            }
+            if (in_array($order['escrow_status'], ARKYL_ESCROW_CLOTURE, true)) {
+                echo json_encode(['success' => false, 'error' => 'Commande clôturée (' . arkylEscrowLabel($order['escrow_status']) . ') : son statut ne peut plus être modifié.']);
+                return;
+            }
+            $status = trim((string) ($body['status'] ?? ''));
+            if ($status === '') {
+                echo json_encode(['success' => false, 'error' => 'status requis']);
+                return;
+            }
+            // L'état des fonds ne change ici que pour les étapes logistiques, et seulement par l'admin.
+            // Paiement de l'artiste, annulation et remboursement ont leurs propres actions contrôlées.
+            $escrow = $isAdm ? ($body['escrow_status'] ?? null) : null;
+            if (!in_array($escrow, ['payée_en_attente', 'expédiée', 'livrée_confirmée', 'litige'], true)) {
+                $escrow = null;
+            }
+            $tracking  = $body['tracking_number'] ?? null;
+            $carrier   = $body['carrier'] ?? null;
+            $note      = $body['note'] ?? null;
+            $proof_url = $body['shipping_proof_url'] ?? null;
             if (is_string($proof_url) && strlen($proof_url) > ARKYL_MAX_IMG_PROOF) {
                 echo json_encode(['success' => false, 'error' => "La preuve d'expédition est trop lourde. Rechargez la page puis réessayez."]);
                 return;
             }
+            // Le rôle et l'auteur inscrits dans l'historique viennent du jeton, pas du navigateur
+            $role = $isAdm ? 'admin' : 'artist';
+            $by   = $auth['name'] ?? $auth['email'] ?? $role;
 
-            if (!$order_id || !$status) {
-                echo json_encode(['success' => false, 'error' => 'order_id et status requis']);
-                return;
-            }
-
-            $stmt = $db->prepare("
+            $db->prepare("
                 UPDATE orders SET
                     status = :status,
                     escrow_status = COALESCE(:escrow, escrow_status),
@@ -597,40 +636,36 @@ function handleApiPost() {
                     shipping_proof_url = COALESCE(:proof, shipping_proof_url),
                     updated_by = :updated_by,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = :order_id OR order_number = :order_number
-                RETURNING id, order_number
-            ");
-            $stmt->execute([
-                ':status'   => $status,
-                ':escrow'   => $escrow,
-                ':tracking' => $tracking,
-                ':carrier'  => $carrier,
-                ':proof'    => $proof_url,
-                ':updated_by' => $updated_by,
-                ':order_id' => $order_id,
-                ':order_number' => $order_id,
+                WHERE id = :id
+            ")->execute([
+                ':status' => $status, ':escrow' => $escrow, ':tracking' => $tracking, ':carrier' => $carrier,
+                ':proof' => $proof_url, ':updated_by' => $by, ':id' => (int) $order['id'],
             ]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if ($row && $note) {
-                $db->prepare("
-                    INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                    VALUES (:oid, :status, :note, :role)
-                ")->execute([':oid' => $row['id'], ':status' => $status, ':note' => $note, ':role' => $updated_role]);
+            if ($note) {
+                arkylAddTimeline($db, (int) $order['id'], $status, (string) $note, $role);
             }
-
-            echo json_encode(['success' => (bool)$row]);
+            echo json_encode(['success' => true]);
             return;
         }
 
         // ── update_shipping (artiste confirme expédition) ─────────
         if ($action === 'update_shipping') {
-            if (!arkylIsAdmin($auth) && !arkylArtistOwnsOrder($db, $body['order_id'] ?? '', $auth)) {
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
+                echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
+                return;
+            }
+            if (!arkylIsAdmin($auth) && !arkylArtistOwnsOrder($db, $order['id'], $auth)) {
                 http_response_code(403);
                 echo json_encode(['success' => false, 'error' => 'Accès non autorisé à cette commande']);
                 return;
             }
-            $order_id = $body['order_id'] ?? '';
+            // Expédier n'a de sens que pour une commande payée (ou déjà expédiée : mise à jour du suivi)
+            $es = $order['escrow_status'] ?: 'payée_en_attente';
+            if (!in_array($es, ['payée_en_attente', 'expédiée'], true)) {
+                echo json_encode(['success' => false, 'error' => 'Cette commande ne peut pas être expédiée (état : ' . arkylEscrowLabel($es) . ').']);
+                return;
+            }
             $tracking = $body['tracking_number'] ?? null;
             $carrier  = $body['carrier'] ?? null;
             $note     = $body['note'] ?? 'Commande expédiée par l\'artiste';
@@ -639,11 +674,9 @@ function handleApiPost() {
                 echo json_encode(['success' => false, 'error' => "La preuve d'expédition est trop lourde. Rechargez la page puis réessayez."]);
                 return;
             }
-
-            if (!$order_id) {
-                echo json_encode(['success' => false, 'error' => 'order_id requis']);
-                return;
-            }
+            $first = ($es === 'payée_en_attente');
+            // Les 21 jours de protection de l'acheteur courent à partir de l'EXPÉDITION
+            $releaseSql = $first ? "NOW() + INTERVAL '21 days'" : 'escrow_auto_release_date';
 
             $stmt = $db->prepare("
                 UPDATE orders SET
@@ -652,28 +685,24 @@ function handleApiPost() {
                     tracking_number = COALESCE(:tracking, tracking_number),
                     carrier = COALESCE(:carrier, carrier),
                     shipping_proof_url = COALESCE(:proof, shipping_proof_url),
+                    shipped_at = COALESCE(shipped_at, NOW()),
+                    escrow_auto_release_date = $releaseSql,
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = :oid OR order_number = :onum
+                WHERE id = :id
                 RETURNING id, order_number, user_id
             ");
-            $stmt->execute([
-                ':tracking' => $tracking,
-                ':carrier'  => $carrier,
-                ':proof'    => $proof,
-                ':oid'      => $order_id,
-                ':onum'     => $order_id,
-            ]);
+            $stmt->execute([':tracking' => $tracking, ':carrier' => $carrier, ':proof' => $proof, ':id' => (int) $order['id']]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($row) {
-                $db->prepare("
-                    INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                    VALUES (:oid, 'Expédiée', :note, 'artist')
-                ")->execute([':oid' => $row['id'], ':note' => $note]);
-            }
-
-            if ($row) {
-                // Retourner les données complètes de la commande avec timeline
+                arkylAddTimeline($db, (int) $row['id'], 'Expédiée',
+                    $first ? (string) $note : 'Informations de suivi mises à jour' . ($tracking ? ' — n° ' . $tracking : ''), 'artist');
+                if ($first) {
+                    arkylNotifyClient($db, $row, 'shipped', '🚚 Votre commande est en route !',
+                        'Bonne nouvelle ! Votre commande ' . ($row['order_number'] ?? '') . ' a été expédiée.'
+                        . ($tracking ? ' N° de suivi : ' . $tracking . '.' : '')
+                        . ' Confirmez la réception dès que le colis arrive. Sans réclamation sous 21 jours, la réception sera considérée comme confirmée.');
+                }
                 $fullStmt = $db->prepare("
                     SELECT o.*, COALESCE(
                         (SELECT json_agg(json_build_object('status',tl.status,'note',tl.note,'updated_by_role',tl.updated_by_role,'created_at',tl.created_at) ORDER BY tl.created_at ASC)
@@ -686,169 +715,212 @@ function handleApiPost() {
                 if ($fullOrder) $fullOrder['timeline'] = json_decode($fullOrder['timeline'] ?? '[]', true) ?: [];
             }
 
-            // ✅ FIX BUG 1+2 : notifier le client acheteur que son colis est parti
-            if ($row) {
-                // Notification BDD pour le client (dans artist_notifications réutilisée)
-                // On crée une table client_notifications si besoin
-                try {
-                    $db->exec("
-                        CREATE TABLE IF NOT EXISTS client_notifications (
-                            id           SERIAL PRIMARY KEY,
-                            user_id      VARCHAR(255),
-                            type         VARCHAR(100) DEFAULT 'shipped',
-                            order_id     INTEGER,
-                            order_number VARCHAR(255),
-                            title        VARCHAR(255),
-                            message      TEXT,
-                            is_read      BOOLEAN DEFAULT FALSE,
-                            created_at   TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                        )
-                    ");
-                    $clientNotif = $db->prepare("
-                        INSERT INTO client_notifications (user_id, type, order_id, order_number, title, message)
-                        VALUES (:uid, 'shipped', :oid, :onum, :title, :msg)
-                    ");
-                    $clientNotif->execute([
-                        ':uid'   => $fullOrder['user_id'] ?? '',
-                        ':oid'   => $row['id'],
-                        ':onum'  => $row['order_number'] ?? '',
-                        ':title' => '🚚 Votre commande est en route !',
-                        ':msg'   => 'Bonne nouvelle ! Votre commande ' . ($row['order_number'] ?? '') . ' a été expédiée.'
-                            . ($tracking ? ' N° de suivi : ' . $tracking : '')
-                            . ' Vous pouvez confirmer la réception une fois le colis arrivé.',
-                    ]);
-                } catch (Exception $clientEx) {
-                    error_log('⚠️ Notification client expédition : ' . $clientEx->getMessage());
-                }
-            }
-
-            echo json_encode(['success' => (bool)$row, 'order' => $fullOrder ?? $row]);
+            echo json_encode(['success' => (bool) $row, 'order' => $fullOrder ?? $row]);
             return;
         }
 
         // ── confirm_reception (client confirme réception) ─────────
         if ($action === 'confirm_reception') {
-            if (!arkylIsAdmin($auth) && !arkylBuyerOwnsOrder($db, $body['order_id'] ?? '', $auth)) {
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
+                echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
+                return;
+            }
+            $isAdm = arkylIsAdmin($auth);
+            if (!$isAdm && !arkylBuyerOwnsOrder($db, $order['id'], $auth)) {
                 http_response_code(403);
                 echo json_encode(['success' => false, 'error' => 'Seul l\'acheteur peut confirmer la réception']);
                 return;
             }
-            $order_id = $body['order_id'] ?? '';
-            $user_id  = $body['user_id']  ?? '';
-
-            if (!$order_id) {
-                echo json_encode(['success' => false, 'error' => 'order_id requis']);
+            $es = $order['escrow_status'] ?? '';
+            if (in_array($es, ['livrée_confirmée', 'fonds_libérés'], true)) {
+                echo json_encode(['success' => true, 'order_number' => $order['order_number'], 'info' => 'already_confirmed']);
                 return;
             }
-
-            // ✅ FIX BUG 3 : user_id peut être un Google Sub (string) ou un entier BDD
-            // On cast les deux côtés en TEXT pour la comparaison
-            $stmt = $db->prepare("
-                UPDATE orders SET
-                    status = 'Livrée',
-                    escrow_status = 'livrée_confirmée',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE (id::text = :oid OR order_number = :onum)
-                  AND (:uid = '' OR user_id::text = :uid2)
-                RETURNING id, order_number, user_id, user_email, user_name
-            ");
-            $stmt->execute([
-                ':oid'  => (string)$order_id,
-                ':onum' => (string)$order_id,
-                ':uid'  => (string)$user_id,
-                ':uid2' => (string)$user_id,
-            ]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if ($row) {
-                $db->prepare("
-                    INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                    VALUES (:oid, 'Livrée', 'Réception confirmée par le client — fonds libérés', 'client')
-                ")->execute([':oid' => $row['id']]);
-
-                // ── Notifier l'artiste que le client a confirmé la réception ──
-                try {
-                    $db->exec("
-                        CREATE TABLE IF NOT EXISTS artist_notifications (
-                            id SERIAL PRIMARY KEY, artist_id VARCHAR(255), artist_name VARCHAR(255),
-                            type VARCHAR(100) DEFAULT 'new_order', order_id INTEGER, order_number VARCHAR(255),
-                            title VARCHAR(255), message TEXT, is_read BOOLEAN DEFAULT FALSE,
-                            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                        )
-                    ");
-                    try { $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'"); } catch (Exception $ex) {}
-
-                    // Récupérer les artistes liés à cette commande
-                    $artStmt = $db->prepare("
-                        SELECT DISTINCT oi.artist_id, oi.artist_name, o.order_number, o.user_name, o.artist_payout
-                        FROM order_items oi
-                        JOIN orders o ON o.id = oi.order_id
-                        WHERE oi.order_id = :oid AND oi.artist_id IS NOT NULL
-                    ");
-                    $artStmt->execute([':oid' => $row['id']]);
-                    $artRows = $artStmt->fetchAll(PDO::FETCH_ASSOC);
-
-                    $orderNum   = $row['order_number'];
-                    $notifStmt  = $db->prepare("
-                        INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
-                        VALUES (:artist_id, :artist_name, 'reception_confirmed', :order_id, :order_number, :title, :message)
-                    ");
-
-                    foreach ($artRows as $artRow) {
-                        $buyer = $user_id ?: 'Le client';
-                        $notifStmt->execute([
-                            ':artist_id'    => $artRow['artist_id'],
-                            ':artist_name'  => $artRow['artist_name'],
-                            ':order_id'     => $row['id'],
-                            ':order_number' => $orderNum,
-                            ':title'        => '🎉 Réception confirmée — fonds libérés !',
-                            ':message'      => "Le client a confirmé la réception de la commande #{$orderNum}. Vos fonds sont maintenant libérés. Merci pour cette belle vente !",
-                        ]);
-                    }
-                } catch (Exception $notifEx) {
-                    error_log("⚠️ Notification artiste échouée (confirm_reception) : " . $notifEx->getMessage());
-                }
+            // Le client confirme un colis EXPÉDIÉ ; l'admin peut aussi clore un litige en faveur de l'artiste
+            $allowed = $isAdm ? ['expédiée', 'litige'] : ['expédiée'];
+            if (!in_array($es, $allowed, true)) {
+                echo json_encode(['success' => false, 'error' => 'La réception ne peut être confirmée que pour une commande expédiée (état actuel : ' . arkylEscrowLabel($es) . ').']);
+                return;
             }
-
-            echo json_encode(['success' => (bool)$row, 'order_number' => $row['order_number'] ?? '']);
+            $stmt = $db->prepare("
+                UPDATE orders SET status = 'Livrée', escrow_status = 'livrée_confirmée',
+                       delivered_at = NOW(), updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id AND escrow_status = :es
+                RETURNING id, order_number, user_id
+            ");
+            $stmt->execute([':id' => (int) $order['id'], ':es' => $es]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                arkylAddTimeline($db, (int) $row['id'], 'Livrée',
+                    ($isAdm ? 'Réception confirmée par l\'administrateur' : 'Réception confirmée par le client') . ' — l\'artiste peut maintenant être payé',
+                    $isAdm ? 'admin' : 'client');
+                arkylNotifyOrderArtists($db, $row, 'reception_confirmed', '🎉 Réception confirmée !',
+                    'Le client a bien reçu la commande #' . $row['order_number'] . '. L\'administrateur ARKYL va vous verser vos fonds. Merci pour cette belle vente !');
+            }
+            echo json_encode(['success' => (bool) $row, 'order_number' => $row['order_number'] ?? $order['order_number'],
+                              'error' => $row ? null : 'La commande a changé entre-temps, rechargez la page.']);
             return;
         }
 
-        // ── refuser_commande (artiste refuse) ─────────────────────
-        if ($action === 'refuser_commande') {
-            if (!arkylIsAdmin($auth) && !arkylArtistOwnsOrder($db, $body['order_id'] ?? '', $auth)) {
+        // ── annuler_commande (artiste ou admin) — « refuser_commande » conservé pour compatibilité ──
+        // En cas de problème (œuvre abîmée, indisponible, colis perdu…), l'artiste annule ; la commande
+        // passe « à rembourser » et apparaît chez l'admin, qui rembourse ensuite le client.
+        if ($action === 'annuler_commande' || $action === 'refuser_commande') {
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
+                echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
+                return;
+            }
+            $isAdm = arkylIsAdmin($auth);
+            if (!$isAdm && !arkylArtistOwnsOrder($db, $order['id'], $auth)) {
                 http_response_code(403);
                 echo json_encode(['success' => false, 'error' => 'Accès non autorisé à cette commande']);
                 return;
             }
-            $order_id    = $body['order_id'] ?? '';
-            $raison      = $body['raison'] ?? 'Refus sans motif';
-            $artist_name = $body['artist_name'] ?? '';
+            $raison = trim(mb_substr((string) ($body['raison'] ?? ''), 0, 500));
+            if ($raison === '') {
+                echo json_encode(['success' => false, 'error' => 'Indiquez le motif de l\'annulation.']);
+                return;
+            }
+            $by = $isAdm ? 'admin' : 'artist';
 
-            if (!$order_id) {
-                echo json_encode(['success' => false, 'error' => 'order_id requis']);
+            $db->beginTransaction();
+            try {
+                $o  = arkylFindOrder($db, $order['id'], true);   // verrou : pas de double traitement
+                $es = $o['escrow_status'] ?: 'payée_en_attente';
+                if (!in_array($es, ARKYL_ESCROW_ANNULABLE, true)) {
+                    $db->rollBack();
+                    $msg = 'Cette commande ne peut plus être annulée (état : ' . arkylEscrowLabel($es) . ').';
+                    if (in_array($es, ['livrée_confirmée', 'fonds_libérés'], true)) {
+                        $msg .= ' Le client a déjà confirmé la réception : contactez l\'administrateur pour organiser un retour.';
+                    }
+                    echo json_encode(['success' => false, 'error' => $msg]);
+                    return;
+                }
+                // Œuvre remise en vente : par défaut seulement si elle n'a pas été expédiée
+                $relist = array_key_exists('remettre_en_vente', $body) ? !empty($body['remettre_en_vente']) : ($es === 'payée_en_attente');
+
+                $db->prepare("
+                    UPDATE orders SET status = 'Annulée', escrow_status = 'annulée_a_rembourser',
+                           cancel_reason = :r, cancelled_by = :by, cancelled_at = NOW(), updated_at = NOW()
+                    WHERE id = :id
+                ")->execute([':r' => $raison, ':by' => $by, ':id' => (int) $o['id']]);
+
+                if ($relist) {
+                    $db->prepare("
+                        UPDATE artworks SET is_sold = FALSE, sold_at = NULL, badge = 'Disponible', status = 'publiée'
+                        WHERE id IN (SELECT artwork_id FROM order_items WHERE order_id = :id)
+                    ")->execute([':id' => (int) $o['id']]);
+                }
+                arkylAddTimeline($db, (int) $o['id'], 'Annulée',
+                    ($by === 'admin' ? 'Annulée par l\'administrateur' : 'Annulée par l\'artiste') . ' : ' . $raison
+                    . ' — remboursement du client à effectuer par l\'administrateur'
+                    . ($relist ? ' (œuvre remise en vente)' : ''), $by);
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
+            }
+
+            arkylNotifyClient($db, $o, 'cancelled', '❌ Commande annulée — vous serez remboursé(e)',
+                'Votre commande ' . $o['order_number'] . ' a été annulée (motif : ' . $raison . '). '
+                . 'Vous serez remboursé(e) intégralement : l\'administrateur ARKYL s\'en occupe.');
+            arkylNotifyOrderArtists($db, $o, 'cancelled', '❌ Commande annulée — #' . $o['order_number'],
+                'La commande #' . $o['order_number'] . ' a été annulée (motif : ' . $raison . '). L\'administrateur rembourse le client.');
+
+            echo json_encode(['success' => true, 'escrow_status' => 'annulée_a_rembourser', 'remise_en_vente' => $relist]);
+            return;
+        }
+
+        // ── rembourser_commande (admin) — Stripe automatiquement, ou manuel avec une référence ──
+        if ($action === 'rembourser_commande') {
+            arkylRequireAdmin();
+            $mode      = (($body['mode'] ?? 'stripe') === 'manuel') ? 'manuel' : 'stripe';
+            $reference = trim(mb_substr((string) ($body['reference'] ?? ''), 0, 255));
+            $note      = trim(mb_substr((string) ($body['note'] ?? ''), 0, 500));
+            if ($mode === 'manuel' && $reference === '') {
+                echo json_encode(['success' => false, 'error' => 'Indiquez la référence du remboursement (ex. n° de transaction Wave ou Orange Money).']);
+                return;
+            }
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
+                echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
                 return;
             }
 
-            $stmt = $db->prepare("
-                UPDATE orders SET
-                    status = 'Annulée',
-                    escrow_status = 'refusée',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :oid OR order_number = :onum
-                RETURNING id, order_number, user_id, user_email
-            ");
-            $stmt->execute([':oid' => $order_id, ':onum' => $order_id]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            $db->beginTransaction();
+            try {
+                $o  = arkylFindOrder($db, $order['id'], true);   // verrou : un seul remboursement possible
+                $es = $o['escrow_status'] ?? '';
+                if ($es === 'remboursée') {
+                    $db->rollBack();
+                    echo json_encode(['success' => false, 'error' => 'Ce client a déjà été remboursé'
+                        . (!empty($o['refunded_at']) ? ' (le ' . date('d/m/Y', strtotime($o['refunded_at'])) . ')' : '') . '.']);
+                    return;
+                }
+                if (!in_array($es, ARKYL_ESCROW_A_REMBOURSER, true)) {
+                    $db->rollBack();
+                    echo json_encode(['success' => false, 'error' => 'Remboursement impossible : la commande est « ' . arkylEscrowLabel($es) . ' ». Elle doit d\'abord être annulée (ou en litige).']);
+                    return;
+                }
 
-            if ($row) {
+                $refundId = null;
+                if ($mode === 'stripe') {
+                    if (!class_exists('\\Stripe\\Stripe') || empty($o['stripe_session_id'])) {
+                        $db->rollBack();
+                        echo json_encode(['success' => false, 'error' => 'Paiement Stripe introuvable pour cette commande : remboursez le client manuellement, puis indiquez la référence.']);
+                        return;
+                    }
+                    arkylConfigureStripe();
+                    try {
+                        $cs = \Stripe\Checkout\Session::retrieve($o['stripe_session_id']);
+                        $pi = is_string($cs->payment_intent ?? null) ? $cs->payment_intent : ($cs->payment_intent->id ?? null);
+                        if (!$pi) {
+                            throw new Exception('paiement introuvable dans la session Stripe');
+                        }
+                        // Clé d'idempotence : même en cas de double clic, Stripe ne rembourse qu'une fois
+                        $refund = \Stripe\Refund::create(
+                            ['payment_intent' => $pi, 'reason' => 'requested_by_customer', 'metadata' => ['order_number' => (string) $o['order_number']]],
+                            ['idempotency_key' => 'arkyl-refund-' . $o['id']]
+                        );
+                        $refundId = $refund->id ?? null;
+                    } catch (Throwable $se) {
+                        $db->rollBack();
+                        error_log('ARKYL remboursement Stripe — commande ' . $o['order_number'] . ' : ' . $se->getMessage());
+                        echo json_encode(['success' => false, 'error' => 'Stripe n\'a pas effectué le remboursement : ' . rtrim($se->getMessage(), '. ')
+                            . '. Vous pouvez rembourser manuellement puis indiquer la référence.']);
+                        return;
+                    }
+                }
+
                 $db->prepare("
-                    INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                    VALUES (:oid, 'Annulée', :note, 'artist')
-                ")->execute([':oid' => $row['id'], ':note' => "Refus artiste : $raison"]);
+                    UPDATE orders SET status = 'Remboursée', escrow_status = 'remboursée',
+                           refund_method = :m, refund_reference = :ref, refund_id = :rid,
+                           refund_amount = total, refunded_at = NOW(), updated_at = NOW()
+                    WHERE id = :id
+                ")->execute([':m' => $mode, ':ref' => $mode === 'manuel' ? $reference : $refundId, ':rid' => $refundId, ':id' => (int) $o['id']]);
+                arkylAddTimeline($db, (int) $o['id'], 'Remboursée',
+                    'Client remboursé par l\'administrateur — ' . ($mode === 'stripe' ? 'Stripe (réf. ' . $refundId . ')' : 'manuel (réf. ' . $reference . ')')
+                    . ($note !== '' ? ' — ' . $note : ''), 'admin');
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
             }
 
-            echo json_encode(['success' => (bool)$row]);
+            $montant = number_format((float) $o['total'], 0, ',', ' ');
+            arkylNotifyClient($db, $o, 'refunded', '💸 Remboursement effectué',
+                'Votre commande ' . $o['order_number'] . ' a été remboursée (' . $montant . ' FCFA). '
+                . ($mode === 'stripe' ? 'Le montant réapparaît sur votre carte sous 5 à 10 jours ouvrés.' : 'Référence : ' . $reference . '.'));
+            arkylNotifyOrderArtists($db, $o, 'refunded', '↩️ Client remboursé — #' . $o['order_number'],
+                'Le client de la commande #' . $o['order_number'] . ' a été remboursé par l\'administrateur.');
+
+            echo json_encode(['success' => true, 'mode' => $mode, 'refund_id' => $refundId, 'amount' => (float) $o['total']]);
             return;
         }
 
@@ -880,153 +952,113 @@ function handleApiPost() {
 
 
         // ── liberer_fonds (admin confirme le virement à l'artiste) ───
+        // Seulement après la confirmation de réception, et UNE SEULE FOIS par commande.
         if ($action === 'liberer_fonds') {
             arkylRequireAdmin();
-            $order_id          = $body['order_id']          ?? '';
             $payment_method    = $body['payment_method']    ?? 'Virement manuel';
             $payment_reference = $body['payment_reference'] ?? null;
             $payment_note      = $body['payment_note']      ?? null;
-            $paid_by           = $body['paid_by']           ?? 'admin';
+            $paid_by           = $auth['name'] ?? $auth['email'] ?? ($body['paid_by'] ?? 'admin');
 
-            if (!$order_id) {
-                echo json_encode(['success' => false, 'error' => 'order_id requis']);
-                return;
-            }
-
-            // ✅ FIX BUG 1 : récupérer la commande + TOUS les artistes impliqués
-            $orderStmt = $db->prepare("
-                SELECT o.id, o.order_number, o.user_name, o.user_id,
-                       o.artist_payout, o.shipping_cost
-                FROM orders o
-                WHERE o.id::text = :oid OR o.order_number = :onum
-                LIMIT 1
-            ");
-            $orderStmt->execute([':oid' => (string)$order_id, ':onum' => (string)$order_id]);
-            $orderData = $orderStmt->fetch(PDO::FETCH_ASSOC);
-
-            if (!$orderData) {
+            $order = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
                 echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
                 return;
             }
 
-            $dbOrderId = $orderData['id'];
-            $orderNum  = $orderData['order_number'];
-            $payout    = floatval($orderData['artist_payout'] ?? 0);
-            $shipping  = floatval($orderData['shipping_cost'] ?? 0);
-            $totalVerse = $payout + $shipping;
-
-            // Récupérer TOUS les artistes distincts de la commande + leur contact
-            $artistsStmt = $db->prepare("
-                SELECT DISTINCT oi.artist_id, oi.artist_name,
-                       a.email AS artist_email, a.phone AS artist_phone,
-                       SUM(oi.price * oi.quantity) AS items_total
-                FROM order_items oi
-                LEFT JOIN artists a ON a.id::text = oi.artist_id
-                WHERE oi.order_id = :oid AND oi.artist_id IS NOT NULL
-                GROUP BY oi.artist_id, oi.artist_name, a.email, a.phone
-            ");
-            $artistsStmt->execute([':oid' => $dbOrderId]);
-            $allArtists = $artistsStmt->fetchAll(PDO::FETCH_ASSOC);
-
-            // Pour la compatibilité avec le code suivant : prendre le 1er artiste comme référence
-            $artistId   = $allArtists[0]['artist_id']   ?? null;
-            $artistName = $allArtists[0]['artist_name']  ?? null;
-
-            // 1. Mettre à jour le statut de la commande
-            $db->prepare("
-                UPDATE orders SET
-                    escrow_status = 'fonds_libérés',
-                    status = 'Livrée',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :oid
-            ")->execute([':oid' => $dbOrderId]);
-
-            // 2. Enregistrer dans order_timeline
-            $noteTimeline = "Fonds versés à l'artiste par l'admin ($paid_by)"
-                . ($payment_method ? " via $payment_method" : '')
-                . ($payment_reference ? " — Réf: $payment_reference" : '');
-            $db->prepare("
-                INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                VALUES (:oid, 'Fonds libérés', :note, 'admin')
-            ")->execute([':oid' => $dbOrderId, ':note' => $noteTimeline]);
-
-            // 3+4. Enregistrer UN paiement PAR artiste + notifier chacun ─────────
+            $db->beginTransaction();
             try {
-                $db->exec("
-                    CREATE TABLE IF NOT EXISTS artist_payments (
-                        id SERIAL PRIMARY KEY, order_id INTEGER, order_number VARCHAR(255),
-                        artist_id VARCHAR(255), artist_name VARCHAR(255),
-                        amount_artwork NUMERIC(12,2) DEFAULT 0, amount_shipping NUMERIC(12,2) DEFAULT 0,
-                        amount_total NUMERIC(12,2) DEFAULT 0, payment_method VARCHAR(255),
-                        payment_reference VARCHAR(255), payment_note TEXT, paid_by VARCHAR(255),
-                        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                    )
-                ");
-                // S'assurer que artist_notifications est à jour
-                $db->exec("
-                    CREATE TABLE IF NOT EXISTS artist_notifications (
-                        id SERIAL PRIMARY KEY, artist_id VARCHAR(255), artist_name VARCHAR(255),
-                        type VARCHAR(100) DEFAULT 'new_order', order_id INTEGER, order_number VARCHAR(255),
-                        title VARCHAR(255), message TEXT, is_read BOOLEAN DEFAULT FALSE,
-                        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-                    )
-                ");
-                try { $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'"); } catch (Exception $ex) {}
+                $o  = arkylFindOrder($db, $order['id'], true);   // verrou : pas de double virement
+                $es = $o['escrow_status'] ?? '';
+                $paid = $db->prepare('SELECT created_at FROM artist_payments WHERE order_id = :oid ORDER BY created_at LIMIT 1');
+                $paid->execute([':oid' => (int) $o['id']]);
+                $paidAt = $paid->fetchColumn();
+                if ($es === 'fonds_libérés' || $paidAt) {
+                    $db->rollBack();
+                    echo json_encode(['success' => false, 'error' => 'L\'artiste a déjà été payé pour cette commande'
+                        . ($paidAt ? ' (le ' . date('d/m/Y', strtotime($paidAt)) . ')' : '') . '.']);
+                    return;
+                }
+                if ($es !== 'livrée_confirmée') {
+                    $db->rollBack();
+                    echo json_encode(['success' => false, 'error' => 'Paiement de l\'artiste impossible : la commande est « ' . arkylEscrowLabel($es)
+                        . ' ». Il faut d\'abord que la réception soit confirmée (par le client, ou automatiquement 21 jours après l\'expédition).']);
+                    return;
+                }
 
+                $dbOrderId = (int) $o['id'];
+                $orderNum  = $o['order_number'];
+                $payout    = floatval($o['artist_payout'] ?? 0);
+                $shipping  = floatval($o['shipping_cost'] ?? 0);
+
+                // Tous les artistes de la commande + leur part (au prorata de leurs œuvres)
+                $artistsStmt = $db->prepare("
+                    SELECT oi.artist_id, oi.artist_name, SUM(oi.price * oi.quantity) AS items_total
+                    FROM order_items oi
+                    WHERE oi.order_id = :oid
+                    GROUP BY oi.artist_id, oi.artist_name
+                ");
+                $artistsStmt->execute([':oid' => $dbOrderId]);
+                $allArtists = $artistsStmt->fetchAll(PDO::FETCH_ASSOC);
+                if (!$allArtists) {   // ancienne commande sans lignes : un seul versement, à l'artiste de la commande
+                    $allArtists = [['artist_id' => $o['artist_id'] ?? null, 'artist_name' => null, 'items_total' => 1]];
+                }
+                $nb       = count($allArtists);
+                $sumItems = array_sum(array_map(fn($a) => floatval($a['items_total'] ?? 0), $allArtists)) ?: 1;
+
+                $db->prepare("UPDATE orders SET escrow_status = 'fonds_libérés', status = 'Livrée', updated_at = NOW() WHERE id = :id")
+                   ->execute([':id' => $dbOrderId]);
+                arkylAddTimeline($db, $dbOrderId, 'Fonds libérés', "Fonds versés à l'artiste par l'admin ($paid_by)"
+                    . ($payment_method ? " via $payment_method" : '') . ($payment_reference ? " — Réf: $payment_reference" : ''), 'admin');
+
+                $insPay = $db->prepare("
+                    INSERT INTO artist_payments
+                        (order_id, order_number, artist_id, artist_name, amount_artwork, amount_shipping, amount_total,
+                         payment_method, payment_reference, payment_note, paid_by)
+                    VALUES (:oid, :onum, :aid, :aname, :amt_art, :amt_ship, :amt_total, :method, :ref, :note, :by)
+                ");
+                $versements = [];
+                foreach ($allArtists as $art) {
+                    $share     = $nb > 1 ? floatval($art['items_total'] ?? 0) / $sumItems : 1;
+                    $artPayout = round($payout * $share);
+                    $artShip   = $nb > 1 ? round($shipping / $nb) : $shipping;
+                    $insPay->execute([
+                        ':oid' => $dbOrderId, ':onum' => $orderNum, ':aid' => $art['artist_id'], ':aname' => $art['artist_name'],
+                        ':amt_art' => $artPayout, ':amt_ship' => $artShip, ':amt_total' => $artPayout + $artShip,
+                        ':method' => $payment_method, ':ref' => $payment_reference, ':note' => $payment_note, ':by' => $paid_by,
+                    ]);
+                    $versements[] = ['artist_id' => $art['artist_id'], 'artist_name' => $art['artist_name'], 'total' => $artPayout + $artShip];
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $e;
+            }
+
+            // Notifier chaque artiste de SON montant
+            try {
+                ensureNotificationsTable($db);
+                $notif = $db->prepare("
+                    INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
+                    VALUES (:aid, :aname, 'fonds_liberes', :oid, :onum, :title, :message)
+                ");
                 $methodLabel = $payment_method ?: 'virement';
                 $refLabel    = $payment_reference ? " (Réf: $payment_reference)" : '';
-                $nbArtists   = count($allArtists);
-
-                foreach ($allArtists as $art) {
-                    $aId       = $art['artist_id'];
-                    $aName     = $art['artist_name'];
-                    // Payout proportionnel : si plusieurs artistes, on divise équitablement
-                    // (cas rare — en général 1 artiste par commande)
-                    $artItems  = floatval($art['items_total'] ?? 0);
-                    $artPayout = $nbArtists > 1
-                        ? round($payout * ($artItems / max(1, $artItems)) )
-                        : $payout;
-                    $artShip   = $nbArtists > 1
-                        ? round($shipping / $nbArtists)
-                        : $shipping;
-                    $artTotal  = $artPayout + $artShip;
-
-                    // Enregistrer dans artist_payments
-                    $db->prepare("
-                        INSERT INTO artist_payments
-                            (order_id, order_number, artist_id, artist_name,
-                             amount_artwork, amount_shipping, amount_total,
-                             payment_method, payment_reference, payment_note, paid_by)
-                        VALUES
-                            (:oid, :onum, :aid, :aname,
-                             :amt_art, :amt_ship, :amt_total,
-                             :method, :ref, :note, :by)
-                    ")->execute([
-                        ':oid' => $dbOrderId, ':onum' => $orderNum,
-                        ':aid' => $aId, ':aname' => $aName,
-                        ':amt_art' => $artPayout, ':amt_ship' => $artShip, ':amt_total' => $artTotal,
-                        ':method' => $payment_method, ':ref' => $payment_reference,
-                        ':note' => $payment_note, ':by' => $paid_by,
-                    ]);
-
-                    // Notifier l'artiste
-                    $db->prepare("
-                        INSERT INTO artist_notifications
-                            (artist_id, artist_name, type, order_id, order_number, title, message)
-                        VALUES (:aid, :aname, 'fonds_liberes', :oid, :onum, :title, :message)
-                    ")->execute([
-                        ':aid'   => $aId, ':aname' => $aName,
-                        ':oid'   => $dbOrderId, ':onum' => $orderNum,
-                        ':title' => '💰 Fonds virés — ' . number_format($artTotal, 0, ',', ' ') . ' FCFA',
-                        ':message' => "L'admin a confirmé le virement de " . number_format($artTotal, 0, ',', ' ')
+                foreach ($versements as $v) {
+                    $notif->execute([
+                        ':aid' => $v['artist_id'], ':aname' => $v['artist_name'], ':oid' => $dbOrderId, ':onum' => $orderNum,
+                        ':title'   => '💰 Fonds virés — ' . number_format($v['total'], 0, ',', ' ') . ' FCFA',
+                        ':message' => "L'admin a confirmé le virement de " . number_format($v['total'], 0, ',', ' ')
                             . " FCFA pour la commande #{$orderNum} via {$methodLabel}{$refLabel}.",
                     ]);
                 }
-            } catch (Exception $e) {
-                error_log("⚠️ artist_payments/notif liberer_fonds: " . $e->getMessage());
+            } catch (Throwable $e) {
+                error_log('ARKYL notification versement : ' . $e->getMessage());
             }
 
-            echo json_encode(['success' => true, 'order_number' => $orderNum, 'amount' => $totalVerse]);
+            echo json_encode(['success' => true, 'order_number' => $orderNum, 'amount' => array_sum(array_column($versements, 'total'))]);
             return;
         }
 
@@ -1062,89 +1094,28 @@ function handleApiPost() {
             return;
         }
 
-        // ── interrompre_livraison (admin bloque la procédure) ───────
+        // ── interrompre_livraison (admin bloque la procédure : litige) ───────
         if ($action === 'interrompre_livraison') {
             arkylRequireAdmin();
-            $order_id   = $body['order_id']  ?? '';
-            $raison     = $body['raison']    ?? "Litige en cours — procédure bloquée par l'admin";
-            $admin_name = $body['admin_name'] ?? 'admin';
-
-            if (!$order_id) {
-                echo json_encode(['success' => false, 'error' => 'order_id requis']);
-                return;
-            }
-
-            // Récupérer les infos de la commande pour notifier tous les intervenants
-            $orderStmt = $db->prepare("
-                SELECT o.id, o.order_number, o.user_id, o.user_name, o.user_email,
-                       o.escrow_status, o.status,
-                       oi.artist_id, oi.artist_name
-                FROM orders o
-                LEFT JOIN order_items oi ON oi.order_id = o.id
-                WHERE o.id = :oid OR o.order_number = :onum
-                LIMIT 1
-            ");
-            $orderStmt->execute([':oid' => $order_id, ':onum' => $order_id]);
-            $orderData = $orderStmt->fetch(PDO::FETCH_ASSOC);
-
-            if (!$orderData) {
+            $raison = trim((string) ($body['raison'] ?? '')) ?: "Litige en cours — procédure bloquée par l'admin";
+            $order  = arkylFindOrder($db, $body['order_id'] ?? '');
+            if (!$order) {
                 echo json_encode(['success' => false, 'error' => 'Commande introuvable']);
                 return;
             }
-
-            $dbOrderId  = $orderData['id'];
-            $orderNum   = $orderData['order_number'];
-            $artistId   = $orderData['artist_id'];
-            $artistName = $orderData['artist_name'];
-
-            // 1. Bloquer la commande
-            $db->prepare("
-                UPDATE orders SET
-                    escrow_status = 'litige',
-                    status = 'En litige',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = :oid
-            ")->execute([':oid' => $dbOrderId]);
-
-            // 2. Timeline
-            $db->prepare("
-                INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-                VALUES (:oid, 'En litige', :note, 'admin')
-            ")->execute([
-                ':oid'  => $dbOrderId,
-                ':note' => "Livraison interrompue par l'admin ($admin_name) : $raison",
-            ]);
-
-            // 3. Notifier l'artiste
-            try {
-                $db->exec("CREATE TABLE IF NOT EXISTS artist_notifications (
-                    id SERIAL PRIMARY KEY, artist_id VARCHAR(255), artist_name VARCHAR(255),
-                    type VARCHAR(100) DEFAULT 'new_order', order_id INTEGER, order_number VARCHAR(255),
-                    title VARCHAR(255), message TEXT, is_read BOOLEAN DEFAULT FALSE,
-                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP)");
-                try { $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'"); } catch(Exception $ex) {}
-                $db->prepare("
-                    INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
-                    VALUES (:aid, :aname, 'litige', :oid, :onum, :title, :msg)
-                ")->execute([
-                    ':aid'   => $artistId,
-                    ':aname' => $artistName,
-                    ':oid'   => $dbOrderId,
-                    ':onum'  => $orderNum,
-                    ':title' => '⚠️ Livraison interrompue — Commande #' . $orderNum,
-                    ':msg'   => "L'admin a interrompu la procédure de la commande #{$orderNum}. Raison : {$raison}. Les fonds restent bloqués jusqu'à résolution. Contactez l'admin ARKYL pour plus d'informations.",
-                ]);
-            } catch (Exception $e) {
-                error_log("⚠️ Notification artiste (interrompre): " . $e->getMessage());
+            $es = $order['escrow_status'] ?? '';
+            if (!in_array($es, ['payée_en_attente', 'expédiée', 'livrée_confirmée'], true)) {
+                echo json_encode(['success' => false, 'error' => 'Litige impossible : la commande est « ' . arkylEscrowLabel($es) . ' ».']);
+                return;
             }
-
-            echo json_encode([
-                'success'      => true,
-                'order_number' => $orderNum,
-                'artist_id'    => $artistId,
-                'artist_name'  => $artistName,
-                'user_email'   => $orderData['user_email'],
-            ]);
+            $db->prepare("UPDATE orders SET escrow_status = 'litige', status = 'En litige', updated_at = NOW() WHERE id = :id")
+               ->execute([':id' => (int) $order['id']]);
+            arkylAddTimeline($db, (int) $order['id'], 'En litige', "Procédure interrompue par l'admin : $raison", 'admin');
+            arkylNotifyOrderArtists($db, $order, 'litige', '⚠️ Livraison interrompue — Commande #' . $order['order_number'],
+                "L'admin a interrompu la procédure de la commande #{$order['order_number']}. Raison : {$raison}. Les fonds restent bloqués jusqu'à résolution.");
+            arkylNotifyClient($db, $order, 'litige', '⚠️ Commande en cours d\'examen',
+                "Votre commande {$order['order_number']} est en cours d'examen par ARKYL. Raison : {$raison}. Les fonds restent sécurisés.");
+            echo json_encode(['success' => true, 'order_number' => $order['order_number']]);
             return;
         }
 
@@ -1241,10 +1212,164 @@ function handleStripeWebhook() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// Cycle de vie d'une commande (séquestre) — règles communes
+//
+//   payée_en_attente ──(artiste expédie)──▶ expédiée ──(client confirme, ou 21 j sans réclamation)──▶
+//   livrée_confirmée ──(admin verse l'artiste, une seule fois)──▶ fonds_libérés
+//
+//   payée_en_attente / expédiée / litige ──(artiste ou admin annule)──▶ annulée_a_rembourser
+//   annulée_a_rembourser / refusée (ancien) / litige ──(admin rembourse le client)──▶ remboursée
+// ═══════════════════════════════════════════════════════════════════
+
+/** Libellé lisible d'un état de séquestre (messages d'erreur). */
+function arkylEscrowLabel(?string $es): string {
+    $labels = [
+        'payée_en_attente'     => 'payée, en attente d\'expédition',
+        'expédiée'             => 'expédiée',
+        'livrée_confirmée'     => 'réception confirmée',
+        'fonds_libérés'        => 'artiste déjà payé',
+        'litige'               => 'en litige',
+        'annulée_a_rembourser' => 'annulée, remboursement à faire',
+        'refusée'              => 'annulée, remboursement à faire',
+        'remboursée'           => 'client remboursé',
+    ];
+    return $labels[$es ?? ''] ?? (string) $es;
+}
+
+/** Colonnes ajoutées pour l'annulation, le remboursement et les dates d'étapes (contrôle en une requête). */
+function arkylEnsureOrderColumns(PDO $db): void {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $wanted = [
+        'cancel_reason'    => 'TEXT',
+        'cancelled_by'     => 'VARCHAR(20)',
+        'cancelled_at'     => 'TIMESTAMPTZ',
+        'refund_method'    => 'VARCHAR(30)',
+        'refund_reference' => 'VARCHAR(255)',
+        'refund_id'        => 'VARCHAR(255)',
+        'refund_amount'    => 'NUMERIC(12,2)',
+        'refunded_at'      => 'TIMESTAMPTZ',
+        'shipped_at'       => 'TIMESTAMPTZ',
+        'delivered_at'     => 'TIMESTAMPTZ',
+    ];
+    $have = $db->query("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'orders'")
+               ->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($wanted as $col => $ddl) {
+        if (!in_array($col, $have, true)) {
+            $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS $col $ddl");
+        }
+    }
+    $db->exec("
+        CREATE TABLE IF NOT EXISTS artist_payments (
+            id SERIAL PRIMARY KEY, order_id INTEGER, order_number VARCHAR(255),
+            artist_id VARCHAR(255), artist_name VARCHAR(255),
+            amount_artwork NUMERIC(12,2) DEFAULT 0, amount_shipping NUMERIC(12,2) DEFAULT 0,
+            amount_total NUMERIC(12,2) DEFAULT 0, payment_method VARCHAR(255),
+            payment_reference VARCHAR(255), payment_note TEXT, paid_by VARCHAR(255),
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        )
+    ");
+    $done = true;
+}
+
+/** Commande par identifiant numérique OU numéro (ARKYL-…). $forUpdate : verrou pendant une transaction. */
+function arkylFindOrder(PDO $db, $ref, bool $forUpdate = false): ?array {
+    $ref = trim((string) $ref);
+    if ($ref === '') {
+        return null;
+    }
+    $st = $db->prepare('SELECT * FROM orders WHERE id::text = :r1 OR order_number = :r2 LIMIT 1' . ($forUpdate ? ' FOR UPDATE' : ''));
+    $st->execute([':r1' => $ref, ':r2' => $ref]);
+    $o = $st->fetch(PDO::FETCH_ASSOC);
+    return $o ?: null;
+}
+
+function arkylAddTimeline(PDO $db, int $orderId, string $status, string $note, string $role): void {
+    $db->prepare("INSERT INTO order_timeline (order_id, status, note, updated_by_role) VALUES (:oid, :st, :note, :role)")
+       ->execute([':oid' => $orderId, ':st' => $status, ':note' => $note, ':role' => $role]);
+}
+
+/** Notification visible par l'acheteur (cloche « mes commandes »). Ne bloque jamais l'action. */
+function arkylNotifyClient(PDO $db, array $order, string $type, string $title, string $message): void {
+    try {
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS client_notifications (
+                id SERIAL PRIMARY KEY, user_id VARCHAR(255), type VARCHAR(100) DEFAULT 'shipped',
+                order_id INTEGER, order_number VARCHAR(255), title VARCHAR(255), message TEXT,
+                is_read BOOLEAN DEFAULT FALSE, created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            )
+        ");
+        $db->prepare("
+            INSERT INTO client_notifications (user_id, type, order_id, order_number, title, message)
+            VALUES (:uid, :type, :oid, :onum, :title, :msg)
+        ")->execute([
+            ':uid' => (string) ($order['user_id'] ?? ''), ':type' => $type,
+            ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
+            ':title' => $title, ':msg' => $message,
+        ]);
+    } catch (Throwable $e) {
+        error_log('ARKYL notification client : ' . $e->getMessage());
+    }
+}
+
+/** Notifie TOUS les artistes d'une commande. Ne bloque jamais l'action. */
+function arkylNotifyOrderArtists(PDO $db, array $order, string $type, string $title, string $message): void {
+    try {
+        ensureNotificationsTable($db);
+        $st = $db->prepare("SELECT DISTINCT artist_id, artist_name FROM order_items WHERE order_id = :oid AND (artist_id IS NOT NULL OR artist_name IS NOT NULL)");
+        $st->execute([':oid' => (int) $order['id']]);
+        $ins = $db->prepare("
+            INSERT INTO artist_notifications (artist_id, artist_name, type, order_id, order_number, title, message)
+            VALUES (:aid, :aname, :type, :oid, :onum, :title, :msg)
+        ");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $a) {
+            $ins->execute([
+                ':aid' => $a['artist_id'], ':aname' => $a['artist_name'], ':type' => $type,
+                ':oid' => (int) $order['id'], ':onum' => (string) ($order['order_number'] ?? ''),
+                ':title' => $title, ':msg' => $message,
+            ]);
+        }
+    } catch (Throwable $e) {
+        error_log('ARKYL notification artistes : ' . $e->getMessage());
+    }
+}
+
+/**
+ * Libération automatique promise aux clients et aux artistes : 21 jours après l'expédition sans
+ * réclamation, la réception est considérée comme confirmée (l'artiste peut alors être payé).
+ * Appelée à chaque consultation de la liste des commandes (pas de tâche planifiée sur l'hébergement).
+ */
+function arkylAutoReleaseExpired(PDO $db): void {
+    try {
+        $st = $db->query("
+            UPDATE orders SET escrow_status = 'livrée_confirmée', status = 'Livrée',
+                   delivered_at = NOW(), updated_at = NOW()
+            WHERE escrow_status = 'expédiée'
+              AND escrow_auto_release_date IS NOT NULL AND escrow_auto_release_date < NOW()
+            RETURNING id, order_number, user_id
+        ");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $o) {
+            arkylAddTimeline($db, (int) $o['id'], 'Livrée',
+                'Réception confirmée automatiquement : 21 jours après l\'expédition sans réclamation du client', 'system');
+            arkylNotifyOrderArtists($db, $o, 'reception_confirmed', '📬 Réception confirmée (automatique)',
+                'Aucune réclamation 21 jours après l\'expédition de la commande #' . $o['order_number'] . ' : l\'administrateur va vous verser vos fonds.');
+        }
+    } catch (Throwable $e) {
+        error_log('ARKYL libération automatique : ' . $e->getMessage());
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // Configuration Stripe + contrôles d'appartenance d'une commande
 // ═══════════════════════════════════════════════════════════════════
 function arkylConfigureStripe() {
     \Stripe\Stripe::setApiKey(getenv('STRIPE_SECRET_KEY') ?: 'sk_test_51T2gpFF55lBdracChUzrVSa166Skh4ob49dtF3j0pa27zcWMk1YLnvt5Wz788K7O0CpIMJPMZcaKDqG241vgQ8tj00EY87nxyZ');
+    // Tests automatiques uniquement : serveur Stripe simulé (variable jamais définie en production)
+    if (getenv('STRIPE_API_BASE')) {
+        \Stripe\Stripe::$apiBase = getenv('STRIPE_API_BASE');
+    }
 }
 
 /** L'utilisateur connecté est-il l'un des artistes de cette commande ? */

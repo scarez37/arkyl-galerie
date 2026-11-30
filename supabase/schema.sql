@@ -213,6 +213,17 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS carrier          VARCHAR(100);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_proof_url TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_by       VARCHAR(255);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS updated_at       TIMESTAMPTZ;
+-- Annulation, remboursement et dates des étapes (ajoutées après coup : sans effet si déjà présentes)
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancel_reason    TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_by     VARCHAR(20);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS cancelled_at     TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_method    VARCHAR(30);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_reference VARCHAR(255);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_id        VARCHAR(255);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_amount    NUMERIC(12,2);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS refunded_at      TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at       TIMESTAMPTZ;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at     TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS order_items (
     id          SERIAL PRIMARY KEY,

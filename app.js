@@ -1343,6 +1343,9 @@ function safeUrl(value) {
                 // Show admin badge and buttons if admin
                 if (currentUser.isAdmin) {
                     adminBadge.style.display = 'block';
+                    // Signal admin : commandes à rembourser / artistes à payer (badges du menu)
+                    setTimeout(refreshAdminAlerts, 500);
+                    if (!window._arkylAdminAlertsTimer) window._arkylAdminAlertsTimer = setInterval(refreshAdminAlerts, 180000);
                     
                     // Check if we're on admin page or client page
                     const isAdminPage = window.location.pathname.includes('arkyl_admin.html');
@@ -3335,6 +3338,148 @@ function safeUrl(value) {
             </div>`;
         }
 
+        // ==================== COMMANDES : ÉTATS DU SÉQUESTRE ====================
+        // payée_en_attente → expédiée → livrée_confirmée → fonds_libérés (artiste payé)
+        // annulée_a_rembourser / refusée (ancien) / litige → remboursée (client remboursé)
+        var ESCROW_A_REMBOURSER = ['annulée_a_rembourser', 'refusée', 'litige'];
+        var ESCROW_ANNULEE      = ['annulée_a_rembourser', 'refusée', 'remboursée'];
+
+        function _dateFR(d) { return d ? new Date(d).toLocaleDateString('fr-FR') : ''; }
+
+        /** Badge « état de l'argent » vu par l'acheteur. */
+        function clientFundsBadge(es) {
+            const map = {
+                'annulée_a_rembourser': ['funds-locked-badge',   '↩️ Remboursement en cours'],
+                'refusée':              ['funds-locked-badge',   '↩️ Remboursement en cours'],
+                'remboursée':           ['funds-released-badge', '✅ Remboursée'],
+                'litige':               ['funds-locked-badge',   '⚠️ En cours d\'examen'],
+                'livrée_confirmée':     ['funds-released-badge', '✅ Réception confirmée'],
+                'fonds_libérés':        ['funds-released-badge', '✅ Transaction terminée'],
+            };
+            const [cls, txt] = map[es] || ['funds-locked-badge', '🔒 Fonds sécurisés'];
+            return `<span class="${cls}">${txt}</span>`;
+        }
+
+        /** Bloc annulation / remboursement vu par l'acheteur. */
+        function clientCancelBlock(order, es) {
+            if (es === 'remboursée') {
+                return `<div style="background:rgba(76,175,80,0.12);border:1px solid rgba(76,175,80,0.35);border-radius:12px;padding:14px 16px;margin:12px 0;font-size:13px;line-height:1.6;">
+                    <div style="font-weight:700;color:#a5d6a7;">💸 Commande remboursée${order.refunded_at ? ' le ' + _dateFR(order.refunded_at) : ''}</div>
+                    <div style="opacity:0.8;">${order.refund_method === 'stripe'
+                        ? 'Le montant réapparaît sur votre carte bancaire sous 5 à 10 jours ouvrés.'
+                        : (order.refund_reference ? 'Référence du remboursement : ' + escapeHtml(order.refund_reference) : '')}</div>
+                </div>`;
+            }
+            if (es === 'annulée_a_rembourser' || es === 'refusée') {
+                return `<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:12px;padding:14px 16px;margin:12px 0;font-size:13px;line-height:1.6;">
+                    <div style="font-weight:700;color:#f87171;">❌ Commande annulée${order.cancelled_by === 'artist' ? ' par l\'artiste' : ''}</div>
+                    ${order.cancel_reason ? `<div style="opacity:0.8;">Motif : ${escapeHtml(order.cancel_reason)}</div>` : ''}
+                    <div style="opacity:0.8;margin-top:4px;">Vous serez remboursé(e) intégralement : l'équipe ARKYL s'en occupe.</div>
+                </div>`;
+            }
+            if (es === 'litige') {
+                return `<div style="background:rgba(255,152,0,0.1);border:1px solid rgba(255,152,0,0.35);border-radius:12px;padding:14px 16px;margin:12px 0;font-size:13px;">
+                    ⚠️ Votre commande est en cours d'examen par l'équipe ARKYL. Les fonds restent sécurisés.
+                </div>`;
+            }
+            return '';
+        }
+
+        /** Bloc « argent » de la carte commande admin : remboursement à faire, artiste à payer… */
+        function adminMoneyBlock(order, es) {
+            const id = order.server_id || order.id;
+            const total = formatPrice(parseFloat(order.total) || 0);
+            if (ESCROW_A_REMBOURSER.includes(es)) {
+                const who = order.cancelled_by === 'admin' ? 'l\'administrateur' : (order.cancelled_by === 'artist' ? 'l\'artiste' : '');
+                return `<div style="background:rgba(239,68,68,0.1);border:1.5px solid rgba(239,68,68,0.45);border-radius:14px;padding:16px 18px;margin-bottom:12px;">
+                    <div style="font-weight:800;font-size:15px;color:#f87171;margin-bottom:6px;">💸 Remboursement à faire : ${total}</div>
+                    <div style="font-size:13px;opacity:0.85;line-height:1.6;">
+                        ${es === 'litige' ? 'Commande en litige.' : `Annulée${who ? ' par ' + who : ''}${order.cancelled_at ? ' le ' + _dateFR(order.cancelled_at) : ''}.`}
+                        ${order.cancel_reason ? `<br>Motif : <strong>${escapeHtml(order.cancel_reason)}</strong>` : ''}
+                    </div>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+                        <button onclick="adminRembourser('${id}','stripe')" style="flex:1;min-width:180px;padding:11px;border:none;border-radius:10px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#dc2626,#991b1b);color:white;">↩️ Rembourser par Stripe</button>
+                        <button onclick="adminRembourser('${id}','manuel')" style="flex:1;min-width:180px;padding:11px;border:1px solid rgba(255,255,255,0.25);border-radius:10px;font-weight:600;cursor:pointer;background:transparent;color:white;">✍️ Remboursé autrement</button>
+                    </div>
+                    <p style="font-size:11px;opacity:0.55;margin:10px 0 0;">« Stripe » recrédite automatiquement la carte du client. « Autrement » (Wave, Orange Money…) : vous indiquerez la référence de la transaction.</p>
+                </div>`;
+            }
+            if (es === 'remboursée') {
+                return `<div style="background:rgba(76,175,80,0.1);border:1px solid rgba(76,175,80,0.35);border-radius:14px;padding:14px 18px;margin-bottom:12px;font-size:13px;">
+                    ✅ <strong>Client remboursé</strong>${order.refunded_at ? ' le ' + _dateFR(order.refunded_at) : ''}
+                    — ${order.refund_method === 'stripe' ? 'Stripe' : 'manuel'}${order.refund_reference ? ' · réf. ' + escapeHtml(order.refund_reference) : ''}
+                    ${order.cancel_reason ? `<br><span style="opacity:0.7;">Motif de l'annulation : ${escapeHtml(order.cancel_reason)}</span>` : ''}
+                </div>`;
+            }
+            if (es === 'livrée_confirmée' && !order.payout_done) {
+                return `<div style="background:rgba(212,175,55,0.1);border:1.5px solid rgba(212,175,55,0.45);border-radius:14px;padding:14px 18px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                    <div style="font-size:13px;"><strong style="color:#d4af37;">💰 Réception confirmée : l'artiste est à payer.</strong></div>
+                    <button onclick="goToAdminTreso()" style="padding:9px 16px;border:none;border-radius:10px;font-weight:700;cursor:pointer;background:#d4af37;color:#1a1a1a;">💸 Aller à la trésorerie</button>
+                </div>`;
+            }
+            if (es === 'fonds_libérés' || order.payout_done) {
+                return `<div style="background:rgba(76,175,80,0.08);border:1px solid rgba(76,175,80,0.3);border-radius:14px;padding:12px 18px;margin-bottom:12px;font-size:13px;">✅ <strong>Artiste payé</strong> — transaction terminée.</div>`;
+            }
+            return '';
+        }
+
+        /** Admin : rembourser le client (Stripe automatique, ou manuel avec référence). */
+        async function adminRembourser(orderId, mode) {
+            let reference = null;
+            if (mode === 'manuel') {
+                reference = prompt('Référence du remboursement (n° de transaction Wave, Orange Money, virement…) :');
+                if (reference === null) return;
+                reference = reference.trim();
+                if (!reference) { showToast('⚠️ La référence est obligatoire'); return; }
+            } else if (!confirm('Rembourser intégralement le client par Stripe ?\n\nLe montant sera recrédité sur sa carte bancaire. Cette action est définitive.')) {
+                return;
+            }
+            try {
+                const resp = await fetch(ORDERS_API, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'rembourser_commande', order_id: orderId, mode, reference })
+                });
+                const data = await resp.json().catch(() => null);
+                if (data && data.success) {
+                    showToast(mode === 'stripe' ? '✅ Client remboursé par Stripe — il est prévenu' : '✅ Remboursement enregistré — le client est prévenu');
+                } else {
+                    showToast('❌ ' + ((data && (data.error || data.message)) || 'Erreur du serveur'));
+                }
+            } catch (e) {
+                showToast('❌ Erreur réseau : remboursement non effectué');
+            }
+            if (document.getElementById('adminOrdersContainer') && typeof renderAdminOrders === 'function') await renderAdminOrders();
+            if (document.getElementById('liste-paiements-urgents') && typeof chargerTresorerieAdmin === 'function') chargerTresorerieAdmin();
+            refreshAdminAlerts();
+        }
+
+        /** Badges du menu admin : commandes à rembourser / artistes à payer (le « signal » pour l'admin). */
+        async function refreshAdminAlerts() {
+            if (!currentUser || !currentUser.isAdmin) return;
+            try {
+                const resp = await fetch(`${ORDERS_API}?action=admin_alerts&t=${Date.now()}`);
+                const data = await resp.json();
+                if (!data.success) return;
+                const setBadge = (el, n, title) => {
+                    if (!el) return;
+                    let b = el.querySelector('.arkyl-admin-alert');
+                    if (!b) {
+                        b = document.createElement('span');
+                        b.className = 'arkyl-admin-alert';
+                        b.style.cssText = 'margin-left:auto;background:#dc2626;color:#fff;font-size:11px;font-weight:800;border-radius:10px;padding:1px 7px;';
+                        el.appendChild(b);
+                    }
+                    b.textContent = n;
+                    b.title = title;
+                    b.style.display = n > 0 ? 'inline-block' : 'none';
+                };
+                setBadge(document.getElementById('adminOrdersMenuBtn'), data.a_rembourser, data.a_rembourser + ' commande(s) à rembourser');
+                setBadge(document.getElementById('adminTresoMenuBtn'), data.a_payer, data.a_payer + ' artiste(s) à payer');
+                window._arkylAdminAlerts = data;
+            } catch (e) { /* pas bloquant */ }
+        }
+
         /**
          * Génère le HTML d'une carte commande pour la vue utilisateur.
          * @param {Object} order
@@ -3384,14 +3529,13 @@ function safeUrl(value) {
                         <span class="order-status" style="background:${statusColor(order.status)}22;color:${statusColor(order.status)};border:1px solid ${statusColor(order.status)}44;padding:5px 14px;border-radius:20px;font-size:12px;font-weight:700;">
                             ${statusIcon(order.status)} ${escapeHtml(order.status)}
                         </span>
-                        <span class="${es === 'fonds_libérés' ? 'funds-released-badge' : 'funds-locked-badge'}">
-                            ${es === 'fonds_libérés' ? '✅ Fonds libérés' : '🔒 Fonds sécurisés'}
-                        </span>
+                        ${clientFundsBadge(es)}
                     </div>
                 </div>
 
                 <div class="escrow-progress">${escrowSteps}</div>
 
+                ${clientCancelBlock(order, es)}
                 ${trackingBlock}
                 ${countdownHtml}
                 ${confirmBtn}
@@ -3512,6 +3656,7 @@ function safeUrl(value) {
                     </p>
                 </div>
 
+                ${adminMoneyBlock(order, es)}
                 ${historyBlock}
             </div>`;
         }
@@ -5608,7 +5753,7 @@ function safeUrl(value) {
 
         function buildOrderTimeline(order) {
             const es = order.escrow_status || 'payée_en_attente';
-            const esNorm = es === 'fonds_libérés' ? 'livrée_confirmée' : es;
+            const esNorm = es;
             const steps = [
                 { key: 'payée_en_attente', icon: '💳', label: 'Commande validée' },
                 { key: 'expédiée',         icon: '🚚', label: 'Expédiée' },
@@ -5684,6 +5829,8 @@ function safeUrl(value) {
             document.getElementById('countPending').textContent = orders.filter(o => o.status === 'En préparation').length;
             document.getElementById('countShipped').textContent = orders.filter(o => o.status === 'Expédiée').length;
             document.getElementById('countDelivered').textContent = orders.filter(o => o.status === 'Livrée').length;
+            const cr = document.getElementById('countRefund');
+            if (cr) cr.textContent = orders.filter(o => ESCROW_A_REMBOURSER.includes(o.escrow_status)).length;
         }
 
         function filterAdminOrders(status) {
@@ -5902,13 +6049,12 @@ function safeUrl(value) {
             const myRevenue = myItems.reduce((s,i) => s + (parseFloat(i.price)||0)*(i.quantity||1), 0);
 
             // ── Étapes visuelles ──────────────────────────────────────────
-            // ✅ FIX BUG 4 : normaliser escrow_status avant affichage
-            const esNorm = es === 'fonds_libérés' ? 'livrée_confirmée' : es;
+            const esNorm = es;
             const escrowSteps = [
                 { key: 'payée_en_attente', icon: '💳', label: 'Payée'        },
                 { key: 'expédiée',         icon: '🚚', label: 'Expédiée'     },
                 { key: 'livrée_confirmée', icon: '📬', label: 'Reçue'        },
-                { key: 'fonds_libérés',    icon: '✅', label: 'Fonds libérés' },
+                { key: 'fonds_libérés',    icon: '✅', label: 'Fonds versés' },
             ];
             const escrowOrder = escrowSteps.map(s => s.key);
             const stepIdx = escrowOrder.indexOf(esNorm);
@@ -5928,6 +6074,15 @@ function safeUrl(value) {
 
             // ── Bouton d'action artiste selon l'étape courante ────────────
             let actionBtn = '';
+            const myPayout = Math.round(myRevenue * 0.65);
+            // En cas de problème (avant ou après l'expédition) : annuler ; l'admin rembourse le client
+            const cancelBtn = (dejaExpediee) => `
+                        <button onclick="ouvrirModaleRefus('${orderId}', '${(order.order_number||'').replace(/'/g,'')}', ${dejaExpediee})"
+                            style="width:100%;padding:11px;border:1px solid rgba(239,68,68,0.4);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;margin-top:10px;
+                            background:rgba(239,68,68,0.08);color:#f87171;transition:all 0.2s;"
+                            onmouseover="this.style.background='rgba(239,68,68,0.18)'" onmouseout="this.style.background='rgba(239,68,68,0.08)'">
+                            ⚠️ Un problème ? Annuler la commande
+                        </button>`;
 
             if (es === 'payée_en_attente') {
                 const isPoste = (order.shipping_mode || order.shippingMode || '').toLowerCase() === 'poste';
@@ -5969,13 +6124,8 @@ function safeUrl(value) {
                             </button>
                         </div>
 
-                        <!-- Refuser la commande -->
-                        <button onclick="ouvrirModaleRefus('${orderId}', '${(order.order_number||'').replace(/'/g,'')}')"
-                            style="width:100%;padding:11px;border:1px solid rgba(239,68,68,0.4);border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;
-                            background:rgba(239,68,68,0.08);color:#f87171;transition:all 0.2s;"
-                            onmouseover="this.style.background='rgba(239,68,68,0.18)'" onmouseout="this.style.background='rgba(239,68,68,0.08)'">
-                            ✕ Refuser cette commande
-                        </button>
+                        <!-- Problème : annuler la commande (le client sera remboursé par l'admin) -->
+                        ${cancelBtn(false)}
                     </div>`;
 
             } else if (es === 'expédiée') {
@@ -5996,21 +6146,36 @@ function safeUrl(value) {
                         </div>` : ''}
                     </div>`;
 
-            } else if (es === 'livrée_confirmée' || es === 'fonds_libérés' || es === 'livree_confirmee') {
-                // ✅ FIX BUG 4 : gérer les deux valeurs possibles (avant/après fix)
+                actionBtn += cancelBtn(true);   // colis perdu, abîmé… : annulation possible jusqu'à la réception
+
+            } else if (es === 'livrée_confirmée' || es === 'livree_confirmee') {
+                actionBtn = `
+                    <div style="background:rgba(212,175,55,0.1);border:1px solid rgba(212,175,55,0.4);border-radius:14px;padding:18px;margin-top:16px;text-align:center;">
+                        <div style="font-size:30px;margin-bottom:8px;">📬</div>
+                        <div style="font-weight:700;font-size:15px;color:#ffe082;">Réception confirmée</div>
+                        <div style="font-size:13px;opacity:0.75;margin-top:6px;">L'administrateur ARKYL va vous verser environ ${formatPrice(myPayout)} (+ frais de port). Vous serez notifié(e) dès le virement.</div>
+                    </div>`;
+            } else if (es === 'fonds_libérés') {
                 actionBtn = `
                     <div style="background:rgba(76,175,80,0.12);border:1px solid rgba(76,175,80,0.35);border-radius:14px;padding:18px;margin-top:16px;text-align:center;">
                         <div style="font-size:32px;margin-bottom:8px;">🎉</div>
                         <div style="font-weight:700;font-size:15px;color:#a5d6a7;">Transaction complète !</div>
-                        <div style="font-size:13px;opacity:0.7;margin-top:6px;">Les fonds ont été libérés. Merci pour cette belle vente !</div>
+                        <div style="font-size:13px;opacity:0.7;margin-top:6px;">Vos fonds vous ont été versés. Merci pour cette belle vente !</div>
                     </div>`;
-            } else if (es === 'refusée') {
+            } else if (es === 'refusée' || es === 'annulée_a_rembourser' || es === 'remboursée') {
                 actionBtn = `
                     <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:14px;padding:18px;margin-top:16px;text-align:center;">
                         <div style="font-size:30px;margin-bottom:8px;">❌</div>
-                        <div style="font-weight:700;font-size:15px;color:#f87171;">Commande refusée</div>
-                        <div style="font-size:13px;opacity:0.6;margin-top:6px;">L'admin gère le remboursement de l'acheteur.</div>
+                        <div style="font-weight:700;font-size:15px;color:#f87171;">Commande annulée</div>
+                        ${order.cancel_reason ? `<div style="font-size:13px;opacity:0.75;margin-top:6px;">Motif : ${escapeHtml(order.cancel_reason)}</div>` : ''}
+                        <div style="font-size:13px;opacity:0.6;margin-top:6px;">${es === 'remboursée' ? 'Le client a été remboursé.' : 'L\'administrateur rembourse le client.'}</div>
                     </div>`;
+            } else if (es === 'litige') {
+                actionBtn = `
+                    <div style="background:rgba(255,152,0,0.1);border:1px solid rgba(255,152,0,0.35);border-radius:14px;padding:18px;margin-top:16px;">
+                        <div style="font-weight:700;font-size:14px;color:#ffb74d;">⚠️ Commande en litige</div>
+                        <div style="font-size:13px;opacity:0.75;margin-top:6px;">L'administrateur examine la commande ; les fonds restent bloqués jusqu'à sa décision. Contactez ARKYL pour plus d'informations.</div>
+                    </div>` + cancelBtn(true);
             }
 
             // ── Adresse de livraison ──────────────────────────────────────
@@ -6074,7 +6239,7 @@ function safeUrl(value) {
         // artistUpdateOrderStatus — remplacé par artistMarquerExpediee
 
         // ── Modale de refus de commande (artiste) ───────────────────────
-        function ouvrirModaleRefus(orderId, orderNumber) {
+        function ouvrirModaleRefus(orderId, orderNumber, dejaExpediee) {
             let modal = document.getElementById('modaleRefusCommande');
             if (!modal) {
                 modal = document.createElement('div');
@@ -6087,23 +6252,31 @@ function safeUrl(value) {
                 <div style="background:#1a1a2e;border:1px solid rgba(239,68,68,0.35);border-radius:20px;padding:28px;max-width:440px;width:100%;color:white;font-family:'Inter',sans-serif;">
                     <div style="text-align:center;margin-bottom:18px;">
                         <div style="font-size:40px;margin-bottom:8px;">⚠️</div>
-                        <h3 style="margin:0 0 6px;font-size:18px;font-weight:700;color:#f87171;">Refuser la commande</h3>
+                        <h3 style="margin:0 0 6px;font-size:18px;font-weight:700;color:#f87171;">Annuler la commande</h3>
                         <p style="margin:0;opacity:0.65;font-size:13px;">Commande <strong style="color:white;">${orderNumber}</strong></p>
                     </div>
 
                     <div style="margin-bottom:16px;">
-                        <label style="font-size:12px;opacity:0.7;display:block;margin-bottom:6px;">Motif du refus <span style="color:#f87171;">*</span></label>
+                        <label style="font-size:12px;opacity:0.7;display:block;margin-bottom:6px;">Motif de l'annulation <span style="color:#f87171;">*</span></label>
                         <select id="refus-motif" style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);border-radius:10px;color:white;font-size:14px;margin-bottom:10px;">
                             <option value="">-- Choisir un motif --</option>
                             <option value="Œuvre endommagée ou indisponible">Œuvre endommagée ou indisponible</option>
                             <option value="Erreur de prix ou de description">Erreur de prix ou de description</option>
                             <option value="Rupture de stock">Rupture de stock</option>
                             <option value="Délai de livraison impossible">Délai de livraison impossible</option>
+                            <option value="Colis perdu ou abîmé pendant le transport">Colis perdu ou abîmé pendant le transport</option>
                             <option value="Autre">Autre (préciser ci-dessous)</option>
                         </select>
                         <input id="refus-detail" type="text" placeholder="Détail supplémentaire (optionnel)"
                             style="width:100%;padding:11px 14px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.15);border-radius:10px;color:white;font-size:13px;box-sizing:border-box;">
                     </div>
+
+                    <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;margin:0 0 14px;cursor:pointer;">
+                        <input type="checkbox" id="refus-remettre" ${dejaExpediee ? '' : 'checked'} style="margin-top:3px;">
+                        <span>Remettre l'œuvre en vente sur la galerie
+                            <span style="display:block;font-size:11px;opacity:0.55;">${dejaExpediee ? 'Le colis est parti : cochez seulement si l\'œuvre vous est revenue intacte.' : 'L\'œuvre n\'a pas été expédiée : elle peut redevenir disponible.'}</span>
+                        </span>
+                    </label>
 
                     <p style="font-size:12px;color:#fbbf24;background:rgba(251,191,36,0.1);border-radius:8px;padding:10px 12px;margin:0 0 18px;">
                         📣 Le client et l'administrateur seront notifiés immédiatement. Le remboursement sera déclenché par l'admin.
@@ -6116,7 +6289,7 @@ function safeUrl(value) {
                         </button>
                         <button onclick="artistRefuserCommande('${orderId}')"
                             style="flex:2;padding:12px;background:linear-gradient(135deg,#dc2626,#991b1b);border:none;border-radius:10px;color:white;font-size:14px;font-weight:700;cursor:pointer;">
-                            ✕ Confirmer le refus
+                            ✕ Confirmer l'annulation
                         </button>
                     </div>
                 </div>
@@ -6127,36 +6300,28 @@ function safeUrl(value) {
         async function artistRefuserCommande(orderId) {
             const motif  = document.getElementById('refus-motif')?.value?.trim();
             const detail = document.getElementById('refus-detail')?.value?.trim();
+            const remettre = !!document.getElementById('refus-remettre')?.checked;
 
-            if (!motif) { showToast('⚠️ Veuillez choisir un motif de refus'); return; }
+            if (!motif) { showToast('⚠️ Veuillez choisir le motif de l\'annulation'); return; }
 
             const raison = detail ? `${motif} — ${detail}` : motif;
-            const artistId   = currentUser?.id || currentUser?.googleId || currentUser?.email;
-            const artistName = currentUser?.artistName || currentUser?.name || "L'artiste";
-
             document.getElementById('modaleRefusCommande')?.remove();
 
             try {
                 const resp = await fetch(ORDERS_API, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        action: 'refuser_commande',
-                        order_id: orderId,
-                        artist_id: artistId,
-                        artist_name: artistName,
-                        raison,
-                    })
+                    body: JSON.stringify({ action: 'annuler_commande', order_id: orderId, raison, remettre_en_vente: remettre })
                 });
-                const data = await resp.json();
-                if (data.success) {
-                    showToast("✅ Commande refusée. Le client et l'admin ont été notifiés.");
+                const data = await resp.json().catch(() => null);
+                if (data && data.success) {
+                    showToast('✅ Commande annulée. Le client est prévenu et l\'administrateur va le rembourser.');
                     await renderArtistOrders();
                 } else {
-                    showToast('❌ Erreur : ' + (data.error || 'Inconnue'));
+                    showToast('❌ ' + ((data && (data.error || data.message)) || 'Erreur du serveur'));
                 }
             } catch(e) {
-                showToast('❌ Erreur réseau');
+                showToast('❌ Erreur réseau : commande non annulée');
             }
         }
 
@@ -13314,14 +13479,23 @@ function safeUrl(value) {
             let orders = await loadAdminOrdersFromServer();
             updateAdminOrderCounts(orders);
 
-            const filtered = currentAdminFilter === 'all' ? orders : orders.filter(o => o.status === currentAdminFilter);
+            const aRembourser = orders.filter(o => ESCROW_A_REMBOURSER.includes(o.escrow_status));
+            const filtered = currentAdminFilter === 'all' ? orders
+                : currentAdminFilter === 'a_rembourser' ? aRembourser
+                : orders.filter(o => o.status === currentAdminFilter);
+            refreshAdminAlerts();
+            // Signal bien visible : des clients attendent leur remboursement
+            const alerte = (aRembourser.length && currentAdminFilter !== 'a_rembourser') ? `
+                <div onclick="filterAdminOrders('a_rembourser')" style="cursor:pointer;background:rgba(239,68,68,0.12);border:1.5px solid rgba(239,68,68,0.5);border-radius:14px;padding:14px 18px;margin-bottom:20px;font-weight:700;color:#fca5a5;">
+                    💸 ${aRembourser.length} commande(s) annulée(s) : le client attend son remboursement — cliquez pour les voir
+                </div>` : '';
 
             if (filtered.length === 0) {
                 container.innerHTML = `<div style="text-align:center;padding:60px;"><div style="font-size:80px;margin-bottom:20px;">🔍</div><div style="font-size:22px;font-weight:700;">Aucune commande</div></div>`;
                 return;
             }
 
-            container.innerHTML = filtered.map(renderAdminOrderCard).join('');
+            container.innerHTML = alerte + filtered.map(renderAdminOrderCard).join('');
         }
 
         async function adminUpdateOrderStatus(orderId) {
@@ -13416,7 +13590,7 @@ function safeUrl(value) {
                 const data = await response.json();
 
                 if (data.success) {
-                    showToast('🎉 Merci ! La réception est confirmée. L\'artiste va recevoir son argent.');
+                    showToast(data.info === 'already_confirmed' ? '✅ La réception était déjà confirmée.' : '🎉 Merci ! La réception est confirmée. L\'artiste va recevoir son argent.');
                     // Retirer l'œuvre de la galerie locale
                     const ordre = orderHistory.find(o => String(o.server_id || o.id) === String(orderId));
                     if (ordre) marquerOeuvresVendues(ordre.items || []);
@@ -13427,7 +13601,7 @@ function safeUrl(value) {
                         location.reload();
                     }
                 } else {
-                    showToast('❌ Erreur : ' + (data.message || 'Erreur inconnue'));
+                    showToast('❌ ' + (data.error || data.message || 'Erreur inconnue'));
                 }
             } catch (error) {
                 console.error('Erreur lors de la confirmation :', error);
@@ -13458,10 +13632,12 @@ function safeUrl(value) {
 
                 if (!data.success || !data.orders) throw new Error('Réponse invalide');
 
-                // Exclure annulées ET refusées du calcul
+                // Exclure du calcul les commandes annulées, à rembourser ou remboursées (et les litiges en cours)
                 const commandes = data.orders.filter(o =>
-                    o.status !== 'annulée' && o.status !== 'Refusée' && o.escrow_status !== 'refusée'
+                    !ESCROW_ANNULEE.includes(o.escrow_status) && o.escrow_status !== 'litige' &&
+                    !['annulée', 'Annulée', 'Refusée', 'Remboursée'].includes(o.status)
                 );
+                const aRembourser = data.orders.filter(o => ESCROW_A_REMBOURSER.includes(o.escrow_status));
 
                 let totalEncaisse = 0, totalArtistesEnAttente = 0, totalArtistesVerses = 0, totalCAarkyl = 0;
                 commandes.forEach(o => {
@@ -13473,7 +13649,7 @@ function safeUrl(value) {
                     totalEncaisse += total;
                     totalCAarkyl  += commission;
 
-                    if (o.escrow_status === 'fonds_libérés') {
+                    if (o.escrow_status === 'fonds_libérés' || o.payout_done) {
                         // Déjà versé à l'artiste
                         totalArtistesVerses += payout + shipping;
                     } else {
@@ -13493,11 +13669,8 @@ function safeUrl(value) {
 
                 // ✅ BUG 3 FIX : urgents = 'livrée_confirmée' OU anciennes commandes
                 // 'fonds_libérés' mises directement sans passer par liberer_fonds admin
-                const urgents = commandes.filter(o =>
-                    o.escrow_status === 'livrée_confirmée' ||
-                    // Anciennes commandes : escrow=fonds_libérés mais pas de virement admin enregistré
-                    (o.escrow_status === 'fonds_libérés' && !o.payout_done)
-                );
+                // À payer : réception confirmée ET aucun virement déjà enregistré (évite de payer deux fois)
+                const urgents = commandes.filter(o => o.escrow_status === 'livrée_confirmée' && !o.payout_done);
                 const conteneurPaiements = document.getElementById('liste-paiements-urgents');
 
                 if (urgents.length === 0) {
@@ -13506,6 +13679,10 @@ function safeUrl(value) {
                     let html = '<table style="width: 100%; text-align: left; border-collapse: collapse; color: white;">';
                     html += '<tr style="border-bottom: 1px solid #555;"><th style="padding: 10px;">Commande</th><th>Date</th><th>Artiste</th><th>Œuvres / Client</th><th>Montant à envoyer</th><th>Action</th></tr>';
 
+                    // Données de chaque commande gardées en mémoire (avant : copiées dans un attribut HTML
+                    // dont les guillemets cassaient le bouton « Virer l'artiste », qui ne s'ouvrait jamais)
+                    window._tresoCmds = {};
+                    urgents.forEach(c => { window._tresoCmds[c.id] = c; });
                     urgents.forEach(cmd => {
                         const dateFR = new Date(cmd.created_at).toLocaleDateString('fr-FR');
                         const montantTotal = (() => {
@@ -13560,8 +13737,7 @@ function safeUrl(value) {
                                         data-order-id="${cmd.id}"
                                         data-artist="${encodeURIComponent(artisteNom)}"
                                         data-montant="${montantTotal}"
-                                        data-cmd='${JSON.stringify(cmd).replace(/'/g,"&#39;")}'
-                                        onclick="ouvrirModalePaiement(this.dataset.orderId, decodeURIComponent(this.dataset.artist), this.dataset.montant, JSON.parse(this.dataset.cmd.replace(/&#39;/g,\"'\")))"
+                                        onclick="ouvrirModalePaiement(this.dataset.orderId, decodeURIComponent(this.dataset.artist), this.dataset.montant, (window._tresoCmds || {})[this.dataset.orderId])"
                                         style="background: #d4af37; color: black; border: none; padding: 8px 14px; border-radius: 6px; font-weight: bold; cursor: pointer; white-space:nowrap;">
                                         💸 Virer l'artiste
                                     </button>
@@ -13572,6 +13748,30 @@ function safeUrl(value) {
                     html += '</table>';
                     conteneurPaiements.innerHTML = html;
                 }
+
+                // Remboursements à faire (commandes annulées par un artiste, ou en litige)
+                if (aRembourser.length) {
+                    const lignes = aRembourser.map(o => `
+                        <tr style="border-bottom:1px solid #333;">
+                            <td style="padding:10px;font-weight:700;color:#f87171;">${escapeHtml(o.order_number)}</td>
+                            <td style="padding:8px;">${escapeHtml(o.user_name || o.user_email || '—')}</td>
+                            <td style="padding:8px;font-size:12px;opacity:0.8;">${escapeHtml(o.cancel_reason || (o.escrow_status === 'litige' ? 'Litige' : '—'))}</td>
+                            <td style="padding:8px;color:#ffc107;font-weight:700;">${formatPrice(parseFloat(o.total) || 0)}</td>
+                            <td style="padding:8px;white-space:nowrap;">
+                                <button onclick="adminRembourser('${o.id}','stripe')" style="background:#dc2626;color:#fff;border:none;padding:7px 12px;border-radius:6px;font-weight:700;cursor:pointer;">↩️ Stripe</button>
+                                <button onclick="adminRembourser('${o.id}','manuel')" style="background:transparent;color:#fff;border:1px solid #666;padding:7px 12px;border-radius:6px;cursor:pointer;">✍️ Autrement</button>
+                            </td>
+                        </tr>`).join('');
+                    conteneurPaiements.insertAdjacentHTML('afterbegin', `
+                        <div style="background:rgba(239,68,68,0.08);border:1.5px solid rgba(239,68,68,0.45);border-radius:14px;padding:16px;margin-bottom:20px;">
+                            <div style="font-weight:800;color:#f87171;margin-bottom:10px;">💸 Remboursements à faire (${aRembourser.length})</div>
+                            <div style="overflow-x:auto;"><table style="width:100%;text-align:left;border-collapse:collapse;color:white;">
+                                <tr style="border-bottom:1px solid #555;font-size:12px;opacity:0.7;"><th style="padding:8px;">Commande</th><th>Client</th><th>Motif</th><th>Montant</th><th>Rembourser</th></tr>
+                                ${lignes}
+                            </table></div>
+                        </div>`);
+                }
+                refreshAdminAlerts();
 
                 // Charger l'historique des transactions
                 await chargerHistoriqueTransactions();
@@ -13775,7 +13975,7 @@ function safeUrl(value) {
                     showToast('✅ Virement enregistré et trace conservée !');
                     chargerTresorerieAdmin();
                 } else {
-                    showToast('❌ Erreur : ' + (data.message || 'inconnue'));
+                    showToast('❌ ' + (data.error || data.message || 'Erreur inconnue'));
                 }
             } catch(e) {
                 showToast('❌ Erreur réseau');

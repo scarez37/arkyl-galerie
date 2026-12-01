@@ -6581,3 +6581,185 @@
             .jm-price { font-size: 28px; }
             .jm-btn-cart { font-size: 15px; padding: 14px; }
         }
+
+        /* ==================== GALERIE BOLIA (mur d'images) ==================== */
+        .bolia-page {
+            --bolia-bg: #fbf7f1;
+            --bolia-ink: #2f1d10;
+            --bolia-muted: #8a6a52;
+            --bolia-line: rgba(122, 69, 32, 0.14);
+            --bolia-accent: #b4552f;
+            position: relative;
+            z-index: 0; /* passe au-dessus des cercles décoratifs du fond (body::before) */
+            max-width: none;
+            min-height: 100vh;
+            padding: 120px 16px 120px;
+            background: var(--bolia-bg);
+            color: var(--bolia-ink);
+            font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+        }
+        /* Pages à fond clair (BOLIA, Mes artistes) : barre du haut teintée pour que les icônes blanches restent lisibles */
+        body.light-page .top-nav {
+            background: rgba(84, 52, 32, 0.86);
+            border-color: rgba(255, 255, 255, 0.14);
+            box-shadow: 0 8px 28px rgba(60, 30, 10, 0.18);
+        }
+        .bolia-head { max-width: 760px; margin: 8px auto 28px; text-align: center; }
+        .bolia-kicker {
+            margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 2.5px;
+            text-transform: uppercase; color: var(--bolia-accent);
+        }
+        .bolia-title {
+            margin: 0; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 500;
+            font-size: clamp(36px, 6vw, 60px); line-height: 1.05; color: var(--bolia-ink); text-shadow: none;
+        }
+        .bolia-sub { margin: 12px auto 0; max-width: 560px; font-size: 15px; line-height: 1.55; color: var(--bolia-muted); }
+        .bolia-admin-bar { margin-top: 20px; display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; }
+        .bolia-admin-bar[hidden] { display: none; }
+        .bolia-count { font-size: 13px; color: var(--bolia-muted); }
+
+        .bolia-btn {
+            border: 1px solid transparent; border-radius: 999px; padding: 11px 20px; font: inherit;
+            font-size: 14px; font-weight: 600; cursor: pointer; transition: transform .15s ease, background .2s ease, opacity .2s;
+        }
+        .bolia-btn:active { transform: scale(.97); }
+        .bolia-btn:disabled { opacity: .55; cursor: default; }
+        .bolia-btn-primary { background: var(--bolia-accent, #b4552f); color: #fff; }
+        .bolia-btn-primary:hover:not(:disabled) { background: #9c4524; }
+        .bolia-btn-light { background: rgba(255, 255, 255, .14); color: #fff; border-color: rgba(255, 255, 255, .35); }
+        .bolia-btn-danger { background: transparent; color: #ffb4a2; border-color: rgba(255, 180, 162, .5); }
+        .bolia-btn-block { width: 100%; }
+
+        /* Colonnes remplies une à une, chaque image va dans la plus courte (pas de saut quand on charge la suite) */
+        .bolia-grid { display: flex; gap: 16px; align-items: flex-start; max-width: 1500px; margin: 0 auto; }
+        .bolia-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+        .bolia-pin { position: relative; cursor: zoom-in; animation: boliaIn .45s ease both; }
+        @keyframes boliaIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+        .bolia-pin-img {
+            position: relative; overflow: hidden; border-radius: 16px; background: #efe5d8;
+        }
+        .bolia-pin-img img {
+            display: block; width: 100%; height: 100%; object-fit: cover;
+            transition: transform .5s ease, opacity .4s ease; opacity: 0;
+        }
+        .bolia-pin-img img.loaded { opacity: 1; }
+        .bolia-pin:hover .bolia-pin-img img { transform: scale(1.03); }
+        .bolia-pin-img::after {
+            content: ''; position: absolute; inset: 0; pointer-events: none;
+            background: linear-gradient(to top, rgba(20, 10, 4, .35), transparent 45%);
+            opacity: 0; transition: opacity .3s ease;
+        }
+        .bolia-pin:hover .bolia-pin-img::after { opacity: 1; }
+        .bolia-pin-cap { padding: 8px 4px 0; }
+        .bolia-pin-title {
+            margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; color: var(--bolia-ink);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .bolia-pin-artist { margin: 2px 0 0; font-size: 12.5px; color: var(--bolia-muted); }
+        .bolia-pin-remove {
+            position: absolute; top: 10px; right: 10px; z-index: 2; width: 32px; height: 32px; border-radius: 50%;
+            border: none; background: rgba(255, 255, 255, .92); color: #9c2f14; font-size: 15px; cursor: pointer;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+        }
+        .bolia-empty { text-align: center; padding: 60px 16px; color: var(--bolia-muted); }
+        .bolia-empty[hidden] { display: none; }
+        .bolia-empty-icon { font-size: 48px; margin-bottom: 12px; }
+        .bolia-status { text-align: center; padding: 26px 0 10px; font-size: 13px; color: var(--bolia-muted); min-height: 20px; }
+        .bolia-spinner {
+            display: inline-block; width: 22px; height: 22px; border-radius: 50%;
+            border: 2.5px solid rgba(180, 85, 47, .25); border-top-color: #b4552f; animation: boliaSpin .8s linear infinite;
+        }
+        @keyframes boliaSpin { to { transform: rotate(360deg); } }
+
+        /* Visionneuse */
+        .bolia-lightbox {
+            position: fixed; inset: 0; z-index: 10050; background: rgba(18, 11, 6, .94);
+            display: flex; align-items: center; justify-content: center; padding: 56px 64px 24px;
+        }
+        .bolia-lightbox[hidden] { display: none; }
+        .bolia-lb-figure {
+            margin: 0; display: flex; gap: 28px; align-items: center; max-width: 1200px; width: 100%; max-height: 100%;
+        }
+        .bolia-lb-figure img {
+            flex: 1 1 auto; min-width: 0; max-width: 72%; max-height: calc(100vh - 110px); object-fit: contain;
+            border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+        }
+        .bolia-lb-info { flex: 0 1 320px; color: #f6ede3; font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif; }
+        .bolia-lb-info h2 { margin: 0 0 6px; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 500; font-size: 30px; line-height: 1.15; color: #fff; }
+        .bolia-lb-artist { margin: 0 0 14px; color: #e2b48f; font-size: 15px; }
+        .bolia-lb-desc { margin: 0 0 18px; font-size: 14px; line-height: 1.6; color: rgba(246, 237, 227, .82); white-space: pre-line; }
+        .bolia-lb-desc:empty { display: none; }
+        .bolia-lb-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+        .bolia-lb-actions [hidden] { display: none; }
+        .bolia-lb-close {
+            position: absolute; top: 14px; right: 16px; width: 42px; height: 42px; border-radius: 50%; border: none;
+            background: rgba(255, 255, 255, .12); color: #fff; font-size: 18px; cursor: pointer;
+        }
+        .bolia-lb-nav {
+            position: absolute; top: 50%; transform: translateY(-50%); width: 46px; height: 46px; border-radius: 50%;
+            border: none; background: rgba(255, 255, 255, .12); color: #fff; font-size: 30px; line-height: 1; cursor: pointer;
+        }
+        .bolia-lb-prev { left: 12px; }
+        .bolia-lb-next { right: 12px; }
+        .bolia-lb-nav:disabled { opacity: .2; cursor: default; }
+
+        /* Fenêtre admin */
+        .bolia-modal {
+            position: fixed; inset: 0; z-index: 10060; background: rgba(30, 16, 6, .55);
+            display: flex; align-items: center; justify-content: center; padding: 16px;
+        }
+        .bolia-modal[hidden] { display: none; }
+        .bolia-modal-card {
+            width: 100%; max-width: 720px; max-height: calc(100vh - 32px); overflow: auto; background: #fffaf4;
+            color: #2f1d10; border-radius: 20px; padding: 20px; box-shadow: 0 24px 70px rgba(0, 0, 0, .3);
+            font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+        }
+        .bolia-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+        .bolia-modal-head h2 { margin: 0; font-size: 20px; color: #2f1d10; text-shadow: none; }
+        .bolia-modal-close { position: static; background: rgba(122, 69, 32, .1); color: #2f1d10; flex: none; }
+        .bolia-tabs { display: flex; gap: 6px; border-bottom: 1px solid rgba(122, 69, 32, .15); margin-bottom: 14px; }
+        .bolia-tab {
+            flex: 1; background: none; border: none; border-bottom: 3px solid transparent; padding: 10px 6px;
+            font: inherit; font-weight: 600; color: #8a6a52; cursor: pointer;
+        }
+        .bolia-tab.active { color: #b4552f; border-bottom-color: #b4552f; }
+        .bolia-tabpanel[hidden] { display: none; }
+        .bolia-input {
+            display: block; width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 11px 14px;
+            border: 1px solid rgba(122, 69, 32, .25); border-radius: 12px; background: #fff; color: #2f1d10;
+            font: inherit; font-size: 15px;
+        }
+        .bolia-input:focus { outline: 2px solid rgba(180, 85, 47, .35); border-color: #b4552f; }
+        .bolia-hint { margin: 0 0 10px; font-size: 12.5px; color: #8a6a52; }
+        .bolia-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+        .bolia-pick { border: 1px solid rgba(122, 69, 32, .14); border-radius: 14px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+        .bolia-pick img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #efe5d8; display: block; }
+        .bolia-pick-body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+        .bolia-pick-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bolia-pick-artist { margin: 0; font-size: 12px; color: #8a6a52; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bolia-pick-sold { align-self: flex-start; font-size: 11px; font-weight: 600; color: #7a3a18; background: #f6e2d3; border-radius: 999px; padding: 2px 8px; }
+        .bolia-pick .bolia-btn { margin-top: auto; padding: 8px 12px; font-size: 13px; }
+        .bolia-drop {
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 150px;
+            margin-bottom: 12px; padding: 16px; border: 2px dashed rgba(180, 85, 47, .35); border-radius: 16px;
+            background: #fff; color: #8a6a52; text-align: center; font-size: 14px; cursor: pointer;
+        }
+        .bolia-drop img { max-width: 100%; max-height: 260px; border-radius: 10px; }
+        .bolia-drop img[hidden] { display: none; }
+
+        @media (max-width: 760px) {
+            .bolia-page { padding: 130px 10px 90px; }
+            .bolia-grid, .bolia-col { gap: 10px; }
+            .bolia-pin-img { border-radius: 12px; }
+            .bolia-pin-title { font-size: 13px; }
+            .bolia-sub { font-size: 14px; }
+            .bolia-lightbox { padding: 60px 0 0; align-items: flex-start; overflow-y: auto; }
+            .bolia-lb-figure { flex-direction: column; gap: 16px; }
+            .bolia-lb-figure img { max-width: 100%; max-height: 68vh; border-radius: 0; }
+            .bolia-lb-info { flex: none; width: 100%; padding: 0 20px 32px; box-sizing: border-box; }
+            .bolia-lb-info h2 { font-size: 25px; }
+            .bolia-lb-nav { top: calc(30px + 34vh); width: 38px; height: 38px; font-size: 24px; background: rgba(0, 0, 0, .35); }
+            .bolia-lb-prev { left: 6px; }
+            .bolia-lb-next { right: 6px; }
+            .bolia-pick-list { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        }

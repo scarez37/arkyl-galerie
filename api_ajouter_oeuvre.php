@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/notify_helpers.php';   // abonnés prévenus des nouvelles œuvres
 
 try {
     $json = file_get_contents('php://input');
@@ -96,6 +97,14 @@ try {
     ]);
 
     $newId = $db->lastInsertId();
+
+    // Les abonnés de l'artiste sont prévenus (appli + téléphone)
+    if ($status === 'publiée') {
+        arkylNotifyFollowers($db, (string) $artist_id, 'new_artwork',
+            '🎨 Nouvelle œuvre de ' . $artist_name,
+            '« ' . mb_substr((string) $data['title'], 0, 80) . ' » vient d\'être publiée sur ARKYL.',
+            '/?ouvrir=oeuvre&id=' . (int) $newId);
+    }
 
     echo json_encode([
         'success'    => true,

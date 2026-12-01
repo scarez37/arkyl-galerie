@@ -256,15 +256,29 @@ function safeUrl(value) {
                 await enable();
             }
 
-            return { supported, state, enable, disable, onLogin, onLogout, refreshUI, menuClick };
+            /** Propose les notifications (après un abonnement à un artiste, par exemple). */
+            function suggest() { try { localStorage.removeItem(LATER_STORE); } catch (e) {} maybeShowBanner(); }
+
+            return { supported, state, enable, disable, onLogin, onLogout, refreshUI, menuClick, suggest };
         })();
 
         // Clic sur une notification ou un e-mail : /?ouvrir=commandes → la page des commandes de la personne
         (function () {
             let params;
             try { params = new URLSearchParams(window.location.search); } catch (e) { return; }
-            if (params.get('ouvrir') !== 'commandes') return;
+            const ouvrir = params.get('ouvrir');
+            if (!ouvrir) return;
             try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* ignoré */ }
+            // Nouvelle œuvre / publication d'un artiste suivi, Galerie BOLIA
+            if (ouvrir === 'oeuvre' || ouvrir === 'artistes' || ouvrir === 'bolia') {
+                const id = parseInt(params.get('id') || '0', 10);
+                window.addEventListener('load', () => setTimeout(() => {
+                    if (ouvrir === 'oeuvre' && id) viewProductDetailFromAPI(id);
+                    else navigateTo(ouvrir === 'bolia' ? 'bolia' : 'myArtists');
+                }, 1500));
+                return;
+            }
+            if (ouvrir !== 'commandes') return;
             window.addEventListener('load', () => setTimeout(() => {
                 if (!currentUser) { showToast('🔐 Connectez-vous pour voir vos commandes.'); return; }
                 if (currentUser.isAdmin) navigateTo('adminOrders');
@@ -1410,6 +1424,7 @@ function safeUrl(value) {
             // Cet appareil ne doit plus recevoir les notifications de ce compte
             if (window.ArkylPush) window.ArkylPush.onLogout();
             window._arkylPushUser = null;
+            safeStorage.remove('arkyl_followed_artists');   // abonnements : propres à chaque compte
 
             // Déconnecter le compte utilisateur
             if (window.ArkylAPI) window.ArkylAPI.clearToken();   // supprime le jeton de session
@@ -1507,6 +1522,7 @@ function safeUrl(value) {
                 if (window.ArkylPush && window._arkylPushUser !== pushId) {
                     window._arkylPushUser = pushId;
                     setTimeout(() => window.ArkylPush.onLogin(), 2000);
+                    setTimeout(() => syncFollowedArtists(), 2500);   // abonnements aux artistes (serveur)
                 }
                 if (window.ArkylPush) window.ArkylPush.refreshUI();
                 // Show profile, hide login
@@ -2753,6 +2769,7 @@ function safeUrl(value) {
             }
             document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
             targetPage.classList.add('active');
+            document.body.classList.toggle('light-page', page === 'bolia' || page === 'myArtists');
             
             if (page === 'favorites') renderFavorites();
             else if (page === 'cart') { renderCart(); verifierPanierVsVendus(); }
@@ -2766,6 +2783,7 @@ function safeUrl(value) {
                 }
             }
             else if (page === 'myArtists') renderMyArtistsPage();
+            else if (page === 'bolia' && typeof renderBoliaPage === 'function') renderBoliaPage();
             
             // Historique de navigation (fusionné ici, plus besoin du wrapper)
             if (typeof updateNavigationHistory === 'function') updateNavigationHistory(page);
@@ -7712,7 +7730,7 @@ function safeUrl(value) {
                             <div class="artist-stat-label">Œuvres</div>
                         </div>
                         <div class="artist-stat">
-                            <div class="artist-stat-value">${artist ? (artist.followers || 0).toLocaleString() : '0'}</div>
+                            <div class="artist-stat-value" data-followers-of="${escapeHtml(artistName)}">…</div>
                             <div class="artist-stat-label">Abonnés</div>
                         </div>
                         <div class="artist-stat">
@@ -7733,9 +7751,19 @@ function safeUrl(value) {
                     </div>
                 </div>
             `;
+
+            // Nombre réel d'abonnés + état du bouton, depuis le serveur
+            fetch(`${FOLLOW_API}?action=status&artist_name=${encodeURIComponent(artistName)}&t=${Date.now()}`)
+                .then(r => r.json())
+                .then(d => setFollowUI(artistName, !!(d.success && d.following), d.success ? d.followers : 0))
+                .catch(() => setFollowUI(artistName, isFollowingArtist(artistName), 0));
         }
 
         // ==================== ARTISTS FOLLOWING SYSTEM ====================
+        // Le SERVEUR fait foi (api_toggle_follow.php) : l'artiste voit ses abonnés et ceux-ci sont
+        // prévenus de ses nouvelles œuvres. La liste locale sert seulement à l'affichage rapide.
+        var FOLLOW_API = '/api_toggle_follow.php';
+
         function getFollowedArtists() {
             return safeStorage.get('arkyl_followed_artists', []);
         }
@@ -7749,7 +7777,62 @@ function safeUrl(value) {
             return followed.some(a => a.name === artistName);
         }
 
-        // Fonction toggle pour suivre/ne plus suivre
+        async function followApi(action, artistName) {
+            const r = await fetch(FOLLOW_API, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, artist_name: artistName })
+            });
+            const d = await r.json().catch(() => null);
+            if (!d || !d.success) throw new Error((d && (d.error || d.message)) || 'erreur du serveur');
+            return d;
+        }
+
+        /** Met à jour le bouton « Suivre » et le compteur d'abonnés affichés pour cet artiste. */
+        function setFollowUI(artistName, following, followers) {
+            const btn = document.getElementById('followBtn-' + artistName.replace(/\s+/g, '-'));
+            if (btn) {
+                btn.disabled = false;
+                btn.style.transform = '';
+                btn.innerHTML = following ? '✓ Abonné' : '+ Suivre';
+                if (following) btn.setAttribute('data-following', 'true'); else btn.removeAttribute('data-following');
+            }
+            updateFollowButton(artistName, following);
+            if (typeof followers === 'number') {
+                document.querySelectorAll('[data-followers-of]').forEach(el => {
+                    if (el.getAttribute('data-followers-of') === artistName) el.textContent = followers.toLocaleString('fr-FR');
+                });
+            }
+        }
+
+        function _specialtyText(sp) {
+            if (Array.isArray(sp)) return sp.join(', ');
+            if (typeof sp === 'string' && sp.trim().startsWith('[')) { try { return JSON.parse(sp).join(', '); } catch (e) {} }
+            return sp || '';
+        }
+
+        /** Fiche locale d'un artiste suivi (affichage de « Mes artistes »). */
+        async function _followedProfile(artistName) {
+            const data = artistsData[artistName] || {};
+            let prof = null;
+            try {
+                const r = await fetch(`/api_modifier_profil.php?artist_name=${encodeURIComponent(artistName)}&t=${Date.now()}`);
+                const j = await r.json();
+                if (j.success && j.artist) prof = j.artist;
+            } catch (e) { /* profil minimal */ }
+            const av = prof && prof.avatar;
+            return {
+                name: artistName,
+                avatar: (av && !/^(data:|http)/.test(av)) ? av : (data.avatar || '👨🏿‍🎨'),
+                specialty: _specialtyText(prof && prof.specialty) || data.specialty || 'Artiste',
+                artworksCount: (prof && prof.artworks_count) || 0,
+                followedAt: new Date().toISOString(),
+                bio: (prof && prof.bio) || data.bio || '',
+                profile_image: (av && /^(data:|http)/.test(av)) ? av : (data.profileImage || null),
+                avatar_style: (prof && prof.avatar_style) || 'slices'
+            };
+        }
+
         async function toggleFollowArtist(artistName) {
             if (isFollowingArtist(artistName)) {
                 await unfollowArtistWithAnimation(artistName);
@@ -7758,185 +7841,78 @@ function safeUrl(value) {
             }
         }
 
+        async function followArtist(artistName) {
+            if (!currentUser) { showToast('🔐 Connectez-vous pour suivre un artiste'); return; }
+            const btn = document.getElementById('followBtn-' + artistName.replace(/\s+/g, '-'));
+            if (btn) { btn.disabled = true; btn.style.transform = 'scale(0.95)'; btn.innerHTML = '⏳ Abonnement...'; }
+            let d;
+            try {
+                d = await followApi('follow', artistName);
+            } catch (e) {
+                showToast('❌ Abonnement impossible : ' + e.message);
+                setFollowUI(artistName, isFollowingArtist(artistName));
+                return;
+            }
+            const followed = getFollowedArtists().filter(a => a.name !== artistName);
+            followed.push(await _followedProfile(artistName));
+            saveFollowedArtists(followed);
+            setFollowUI(artistName, true, d.followers);
+            showToast(`✅ Vous suivez ${artistName} : vous serez prévenu(e) de ses nouvelles œuvres.`);
+            addNotification('Nouvel abonnement', `Vous suivez maintenant ${artistName}`);
+            // Pour être prévenu même l'application fermée : proposer les notifications sur ce téléphone
+            if (window.ArkylPush && window.ArkylPush.state() === 'default') window.ArkylPush.suggest();
+        }
+
         async function unfollowArtistWithAnimation(artistName) {
-            const followed = getFollowedArtists();
-            
-            // Trouver le bouton et ajouter l'animation
-            const btnId = 'followBtn-' + artistName.replace(/\s+/g, '-');
-            const btn = document.getElementById(btnId);
-            
-            if (btn) {
-                // Animation de chargement
-                btn.disabled = true;
-                btn.style.transform = 'scale(0.95)';
-                btn.innerHTML = '⏳ Désabonnement...';
+            const btn = document.getElementById('followBtn-' + artistName.replace(/\s+/g, '-'));
+            if (btn) { btn.disabled = true; btn.style.transform = 'scale(0.95)'; btn.innerHTML = '⏳ Désabonnement...'; }
+            await unfollowArtist(artistName);
+        }
+
+        async function unfollowArtist(artistName) {
+            let d;
+            try {
+                d = await followApi('unfollow', artistName);
+            } catch (e) {
+                showToast('❌ Désabonnement impossible : ' + e.message);
+                setFollowUI(artistName, isFollowingArtist(artistName));
+                return;
             }
-
-            // Petit délai pour l'animation
-            await new Promise(resolve => setTimeout(resolve, 300));
-
-            const filtered = followed.filter(a => a.name !== artistName);
-            saveFollowedArtists(filtered);
-
-            // Animation de succès
-            if (btn) {
-                btn.innerHTML = '+ Suivre';
-                btn.removeAttribute('data-following');
-                btn.style.transform = '';
-                btn.disabled = false;
-            }
-
+            saveFollowedArtists(getFollowedArtists().filter(a => a.name !== artistName));
+            setFollowUI(artistName, false, d.followers);
             showToast(`❌ Vous ne suivez plus ${artistName}`);
             addNotification('Désabonnement', `Vous ne suivez plus ${artistName}`);
-            
-            // Update UI
-            updateFollowButton(artistName, false);
-            
-            // Invalider le cache et rafraîchir la page si nécessaire
             window._allCards = null;
             window._currentPage = 0;
             const currentPage = document.querySelector('.page.active');
-            if (currentPage && currentPage.id === 'myArtistsPage') {
-                renderMyArtistsPage();
-            }
+            if (currentPage && currentPage.id === 'myArtistsPage') renderMyArtistsPage();
         }
 
-        async function followArtist(artistName) {
-            const followed = getFollowedArtists();
-            
-            // Check if already following
-            if (isFollowingArtist(artistName)) {
-                showToast(`ℹ️ Vous suivez déjà ${artistName}`);
-                return;
-            }
-
-            // Trouver le bouton et ajouter l'animation
-            const btnId = 'followBtn-' + artistName.replace(/\s+/g, '-');
-            const btn = document.getElementById(btnId);
-            
-            if (btn) {
-                // Animation de chargement
-                btn.disabled = true;
-                btn.style.transform = 'scale(0.95)';
-                btn.innerHTML = '⏳ Abonnement...';
-            }
-
-            // Charger les œuvres depuis l'API et/ou local
-            let allProducts = [];
+        /**
+         * À la connexion : la liste locale reprend les abonnements du serveur, et les anciens
+         * abonnements gardés seulement sur ce téléphone sont enregistrés sur le serveur.
+         */
+        async function syncFollowedArtists() {
+            if (!currentUser) return;
             try {
-                const response = await fetch('/api_galerie_publique.php?include_sold=1&t=' + Date.now());
-                const contentType = response.headers.get('content-type');
-                
-                if (response.ok && contentType && contentType.includes('application/json')) {
-                    const result = await response.json();
-                    if (result.success && result.data && result.data.length > 0) {
-                        allProducts = result.data.map(art => ({
-                            id:             art.id,
-                            title:          art.title,
-                            artist:         art.artist_name,
-                            artist_name:    art.artist_name,
-                            artist_id:      art.artist_id,
-                            category:       art.category,
-                            price:          art.price,
-                            image_url:      art.image_url,
-                            photos:         art.photos || [art.image_url],
-                            artistAvatar:   art.artist_avatar || '👨🏿‍🎨',
-                            // ✅ Pays et ville de l'oeuvre — indispensables pour le calcul des frais
-                            artist_country: art.artist_country || art.country || null,
-                            country:        art.country || art.artist_country || null,
-                            city:           art.city || null,
-                            weight_g:       art.weight_g || art.poids || 500,
-                            is_sold:        art.is_sold || false,
-                        }));
+                const d = await (await fetch(`${FOLLOW_API}?action=mine&t=${Date.now()}`)).json();
+                if (!d.success) return;
+                const server = d.artists || [];
+                const local = getFollowedArtists();
+                const onServer = new Set(server.map(a => (a.name || '').toLowerCase()));
+                const migrated = [];
+                for (const a of local) {
+                    if (a && a.name && !onServer.has(a.name.toLowerCase())) {
+                        try { await followApi('follow', a.name); migrated.push(a); } catch (e) { /* artiste introuvable : ignoré */ }
                     }
                 }
-            } catch (error) {
-                console.log('⚠️ Erreur API, utilisation des données locales');
-            }
-            
-            // Données locales si API indisponible
-            if (allProducts.length === 0) {
-                allProducts = getProducts();
-            }
-
-            // Comparaison robuste pour trouver les œuvres de l'artiste
-            const artistProducts = allProducts.filter(p => 
-                p.artist && artistName && 
-                p.artist.trim().toLowerCase() === artistName.trim().toLowerCase()
-            );
-            
-            // Pas de blocage si 0 œuvres — l'artiste peut ne pas encore avoir publié
-
-            // Récupérer les données de l'artiste depuis artistsData si disponible
-            const artistData = artistsData[artistName] || {};
-
-            // Chercher une photo de profil dans les œuvres si disponible
-            let profileImageUrl = artistData.profileImage;
-            if (!profileImageUrl && artistProducts.length > 0) {
-                // Si l'œuvre a une image d'avatar de l'artiste, l'utiliser
-                const artworkWithProfile = artistProducts.find(p => p.artist_profile_image);
-                if (artworkWithProfile) {
-                    profileImageUrl = artworkWithProfile.artist_profile_image;
-                }
-            }
-
-            // Récupérer le style depuis serverArtistProfile si dispo (défini plus haut dans viewArtistDetail)
-            const savedAvatarStyle = (typeof serverArtistProfile !== 'undefined' && serverArtistProfile && serverArtistProfile.avatar_style)
-                ? serverArtistProfile.avatar_style : 'slices';
-
-            // Create artist profile
-            const artistProfile = {
-                name: artistName,
-                avatar: artistData.avatar || (artistProducts[0] && artistProducts[0].artistAvatar) || '👨🏿‍🎨',
-                specialty: artistData.specialty || (artistProducts[0] && artistProducts[0].category) || 'Artiste',
-                artworksCount: artistProducts.length,
-                followedAt: new Date().toISOString(),
-                bio: artistData.bio || (artistProducts[0] ? `Artiste talentueux spécialisé en ${artistProducts[0].category}` : ''),
-                profile_image: profileImageUrl,
-                avatar_style: savedAvatarStyle
-            };
-
-            followed.push(artistProfile);
-            saveFollowedArtists(followed);
-
-            // Animation de succès
-            if (btn) {
-                btn.innerHTML = '✓ Abonné';
-                btn.setAttribute('data-following', 'true');
-                btn.style.transform = 'scale(1.1)';
-                
-                btn.style.transition = "transform 0.3s";
-                setTimeout(() => { btn.style.transform = ""; }, 300);
-                
-                setTimeout(() => {
-                    btn.style.transform = '';
-                    btn.disabled = false;
-                }, 300);
-            }
-
-            showToast(`✅ Vous suivez maintenant ${artistName}!`);
-            addNotification('Nouvel abonnement', `Vous suivez maintenant ${artistName}`);
-            
-            // Update UI if on artist detail page
-            updateFollowButton(artistName, true);
-        }
-
-        function unfollowArtist(artistName) {
-            const followed = getFollowedArtists();
-            const filtered = followed.filter(a => a.name !== artistName);
-            saveFollowedArtists(filtered);
-
-            showToast(`❌ Vous ne suivez plus ${artistName}`);
-            addNotification('Désabonnement', `Vous ne suivez plus ${artistName}`);
-            
-            // Update UI
-            updateFollowButton(artistName, false);
-            
-            // Refresh page if on My Artists page
-            const currentPage = document.querySelector('.page.active');
-            if (currentPage && currentPage.id === 'myArtistsPage') {
-                renderMyArtistsPage();
-            }
+                const byName = new Map(local.filter(a => a && a.name).map(a => [a.name.toLowerCase(), a]));
+                const merged = server.map(a => byName.get((a.name || '').toLowerCase()) || {
+                    name: a.name, avatar: '👨🏿‍🎨', specialty: _specialtyText(a.specialty) || 'Artiste', artworksCount: 0,
+                    followedAt: a.created_at, bio: '', profile_image: a.avatar_url || null, avatar_style: a.avatar_style || 'slices'
+                });
+                saveFollowedArtists(merged.concat(migrated));
+            } catch (e) { /* hors ligne : on garde la liste locale */ }
         }
 
         function updateFollowButton(artistName, isFollowing) {
@@ -10224,7 +10200,7 @@ function safeUrl(value) {
                     const newest = data.notifications?.[0];
                     if (newest && !newest.is_read) {
                         // 🔔 Toast et rafraîchissement des commandes
-                        showToast('📦 ' + (newest.title || 'Mise à jour de votre commande'));
+                        showToast(newest.title || '📦 Mise à jour de votre commande');
                         // Rafraîchir la liste des commandes si visible
                         if (typeof renderOrders === 'function') renderOrders();
                     }
@@ -10530,6 +10506,19 @@ function safeUrl(value) {
             }
 
             document.getElementById('totalArtworks').textContent = db.artworks.length;
+
+            // Abonnés de l'artiste (vrai nombre, depuis le serveur)
+            // (le tableau de bord existe en deux exemplaires dans la page : on remplit les deux)
+            const followersEls = document.querySelectorAll('[id="followersCount"]');
+            if (followersEls.length && currentUser && (currentUser.artistName || currentUser.name)) {
+                fetch(`${FOLLOW_API}?action=status&artist_name=${encodeURIComponent(currentUser.artistName || currentUser.name)}&t=${Date.now()}`)
+                    .then(r => r.json())
+                    .then(d => {
+                        const n = d.success ? Number(d.followers).toLocaleString('fr-FR') : '0';
+                        followersEls.forEach(el => { el.textContent = n; });
+                    })
+                    .catch(() => {});
+            }
 
             // ⭐ FIX : Charger les vraies ventes depuis le serveur
             let serverSales = [];
@@ -11646,11 +11635,14 @@ function safeUrl(value) {
             const pageElement = document.getElementById(page + 'Page');
             if (pageElement) {
                 pageElement.classList.add('active');
+                document.body.classList.toggle('light-page', page === 'bolia' || page === 'myArtists');
                 
                 // Refresh content based on page
                 if (page === 'home') (typeof afficherOeuvresFiltrees === 'function' && window.toutesLesOeuvres?.length > 0) ? afficherOeuvresFiltrees() : (typeof chargerLaVraieGalerie === 'function' ? chargerLaVraieGalerie() : null);
                 else if (page === 'favorites') renderFavorites();
                 else if (page === 'cart') renderCart();
+                else if (page === 'myArtists' && typeof renderMyArtistsPage === 'function') renderMyArtistsPage();
+                else if (page === 'bolia' && typeof renderBoliaPage === 'function') renderBoliaPage();
                 
                 window.scrollTo(0, 0);
             }
@@ -14203,3 +14195,471 @@ function safeUrl(value) {
 
 
 
+
+        // ==================== GALERIE BOLIA ====================
+        // Vitrine choisie par l'administrateur : œuvres et créations mises en valeur, même déjà vendues.
+        // Les visiteurs la parcourent comme un mur d'images (colonnes, chargement continu, visionneuse).
+        (function () {
+            var API = '/api_bolia.php';
+            var PAGE_SIZE = 24;
+            var REFRESH_MS = 5 * 60 * 1000;
+            var st = {
+                items: [], offset: 0, total: 0, hasMore: true, loading: false, gen: 0,
+                cols: [], colCount: 0, ready: false, adminView: false, loadedAt: 0,
+                current: -1, observer: null, artworks: null, added: {}, dirty: false
+            };
+
+            function $(id) { return document.getElementById(id); }
+            function isAdmin() { return !!(typeof currentUser !== 'undefined' && currentUser && currentUser.isAdmin); }
+            function toast(msg) { if (typeof showToast === 'function') showToast(msg); }
+            function thumb(url, w) { return (window.ArkylImages && url) ? ArkylImages.thumb(url, w) : url; }
+            function isTrue(v) { return v === true || v === 't' || v === 1 || v === '1' || v === 'true'; }
+            function pageActive() { var p = $('boliaPage'); return !!(p && p.classList.contains('active')); }
+            function columnsFor(width) { return width < 600 ? 2 : width < 900 ? 3 : width < 1250 ? 4 : 5; }
+            // Proportion hauteur/largeur, bornée pour qu'une image très haute ou très large reste agréable
+            function ratio(w, h) { w = +w; h = +h; return (w > 0 && h > 0) ? Math.min(2.2, Math.max(0.45, h / w)) : 1.25; }
+            function setStatus(html) { var s = $('boliaStatus'); if (s) s.innerHTML = html; }
+            function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+
+            async function post(body) {
+                var r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                var d = {};
+                try { d = await r.json(); } catch (e) { /* réponse vide */ }
+                if (!r.ok || !d.success) {
+                    var err = new Error(d.error || d.message || ('erreur ' + r.status));
+                    err.status = r.status;
+                    throw err;
+                }
+                return d;
+            }
+
+            function imageSize(src) {
+                return new Promise(function (resolve) {
+                    var img = new Image(), done = false;
+                    var finish = function (v) { if (!done) { done = true; resolve(v); } };
+                    img.onload = function () { finish({ w: img.naturalWidth, h: img.naturalHeight }); };
+                    img.onerror = function () { finish({ w: 0, h: 0 }); };
+                    setTimeout(function () { finish({ w: 0, h: 0 }); }, 10000);
+                    img.src = src;
+                });
+            }
+
+            // ── Mur d'images ────────────────────────────────────────────
+            function buildColumns() {
+                var grid = $('boliaGrid');
+                if (!grid) return;
+                st.colCount = columnsFor(grid.clientWidth || window.innerWidth);
+                grid.innerHTML = '';
+                st.cols = [];
+                for (var i = 0; i < st.colCount; i++) {
+                    var c = document.createElement('div');
+                    c.className = 'bolia-col';
+                    grid.appendChild(c);
+                    st.cols.push(c);
+                }
+                st.items.forEach(placePin);
+            }
+
+            function placePin(it) {
+                var pin = document.createElement('article');
+                pin.className = 'bolia-pin';
+
+                var box = document.createElement('div');
+                box.className = 'bolia-pin-img';
+                box.style.aspectRatio = '1 / ' + ratio(it.width, it.height);
+                var img = document.createElement('img');
+                img.loading = 'lazy';
+                img.decoding = 'async';
+                img.alt = it.title || 'Œuvre de la Galerie BOLIA';
+                img.onload = function () {
+                    img.classList.add('loaded');
+                    if (!(+it.width > 0 && +it.height > 0) && img.naturalWidth) {
+                        box.style.aspectRatio = '1 / ' + ratio(img.naturalWidth, img.naturalHeight);
+                    }
+                };
+                img.onerror = function () { img.classList.add('loaded'); };
+                img.src = thumb(it.image_url, 600);
+                box.appendChild(img);
+                pin.appendChild(box);
+
+                if (it.title || it.artist_name) {
+                    var cap = document.createElement('div');
+                    cap.className = 'bolia-pin-cap';
+                    if (it.title) {
+                        var t = document.createElement('p');
+                        t.className = 'bolia-pin-title';
+                        t.textContent = it.title;
+                        cap.appendChild(t);
+                    }
+                    if (it.artist_name) {
+                        var a = document.createElement('p');
+                        a.className = 'bolia-pin-artist';
+                        a.textContent = it.artist_name;
+                        cap.appendChild(a);
+                    }
+                    pin.appendChild(cap);
+                }
+
+                if (st.adminView) {
+                    var rm = document.createElement('button');
+                    rm.type = 'button';
+                    rm.className = 'bolia-pin-remove';
+                    rm.title = 'Retirer de BOLIA';
+                    rm.setAttribute('aria-label', 'Retirer de BOLIA');
+                    rm.textContent = '✕';
+                    rm.onclick = function (e) { e.stopPropagation(); boliaRemove(it.id); };
+                    pin.appendChild(rm);
+                }
+
+                pin.onclick = function () { openLightbox(st.items.indexOf(it)); };
+
+                // Dans la colonne la plus courte : l'ordre reste stable quand la suite arrive
+                var target = st.cols[0];
+                for (var i = 1; i < st.cols.length; i++) {
+                    if (st.cols[i].offsetHeight < target.offsetHeight) target = st.cols[i];
+                }
+                if (target) target.appendChild(pin);
+            }
+
+            function updateCount() {
+                var c = $('boliaCount');
+                if (c) c.textContent = st.total ? st.total + ' œuvre' + (st.total > 1 ? 's' : '') + ' en vitrine' : '';
+            }
+
+            async function loadMore() {
+                if (st.loading || !st.hasMore) return;
+                st.loading = true;
+                var gen = st.gen;
+                setStatus('<span class="bolia-spinner" aria-label="Chargement"></span>');
+                try {
+                    var r = await fetch(API + '?limit=' + PAGE_SIZE + '&offset=' + st.offset, { cache: 'no-store' });
+                    var d = await r.json();
+                    if (gen !== st.gen) return;
+                    if (!d.success) throw new Error(d.error || 'erreur');
+                    var list = Array.isArray(d.items) ? d.items : [];
+                    list.forEach(function (it) { st.items.push(it); placePin(it); });
+                    st.offset += list.length;
+                    st.total = +d.total || st.items.length;
+                    st.hasMore = !!d.hasMore && list.length > 0;
+                    $('boliaEmpty').hidden = st.items.length > 0;
+                    setStatus(!st.hasMore && st.items.length > 12 ? 'Vous avez tout vu ✨' : '');
+                    updateCount();
+                } catch (e) {
+                    if (gen !== st.gen) return;
+                    setStatus('Impossible de charger la galerie pour le moment. <button type="button" class="bolia-btn bolia-btn-primary" onclick="boliaRetry()">Réessayer</button>');
+                    st.loading = false;
+                    return;
+                }
+                st.loading = false;
+                // L'écran n'est pas encore rempli : on charge la suite tout de suite
+                if (st.hasMore) requestAnimationFrame(checkSentinel);
+            }
+            window.boliaRetry = function () { loadMore(); };
+
+            function checkSentinel() {
+                var s = $('boliaSentinel');
+                if (!s || !pageActive()) return;
+                if (s.getBoundingClientRect().top < window.innerHeight + 900) loadMore();
+            }
+
+            function reset() {
+                st.gen++;
+                st.items = []; st.offset = 0; st.total = 0; st.hasMore = true; st.loading = false;
+                st.ready = true; st.adminView = isAdmin(); st.loadedAt = Date.now(); st.dirty = false;
+                $('boliaEmpty').hidden = true;
+                setStatus('');
+                updateCount();
+                buildColumns();
+                if (!st.observer && 'IntersectionObserver' in window) {
+                    st.observer = new IntersectionObserver(function (entries) {
+                        if (entries.some(function (e) { return e.isIntersecting; }) && pageActive()) loadMore();
+                    }, { rootMargin: '900px 0px' });
+                    st.observer.observe($('boliaSentinel'));
+                }
+                loadMore();
+            }
+
+            window.renderBoliaPage = function () {
+                var bar = $('boliaAdminBar');
+                if (bar) bar.hidden = !isAdmin();
+                if (st.ready && !st.dirty && st.adminView === isAdmin() && Date.now() - st.loadedAt < REFRESH_MS) {
+                    var grid = $('boliaGrid');
+                    if (columnsFor(grid.clientWidth || window.innerWidth) !== st.colCount) buildColumns();
+                    return;
+                }
+                reset();
+            };
+
+            var resizeTimer = null;
+            window.addEventListener('resize', function () {
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(function () {
+                    if (!pageActive() || !st.ready) return;
+                    var grid = $('boliaGrid');
+                    if (columnsFor(grid.clientWidth || window.innerWidth) !== st.colCount) buildColumns();
+                }, 200);
+            });
+            if (!('IntersectionObserver' in window)) window.addEventListener('scroll', checkSentinel, { passive: true });
+
+            // ── Visionneuse ─────────────────────────────────────────────
+            function openLightbox(i) {
+                if (i < 0 || !st.items[i]) return;
+                st.current = i;
+                fillLightbox();
+                $('boliaLightbox').hidden = false;
+                document.body.style.overflow = 'hidden';
+            }
+            window.boliaCloseLightbox = function () {
+                $('boliaLightbox').hidden = true;
+                $('boliaLbImg').removeAttribute('src');
+                st.current = -1;
+                if ($('boliaAdminModal').hidden) document.body.style.overflow = '';
+            };
+            function fillLightbox() {
+                var it = st.items[st.current];
+                if (!it) return;
+                var img = $('boliaLbImg');
+                img.src = thumb(it.image_url, 1600);
+                img.alt = it.title || 'Œuvre de la Galerie BOLIA';
+                $('boliaLbTitle').textContent = it.title || 'Sans titre';
+                $('boliaLbArtist').textContent = it.artist_name ? 'par ' + it.artist_name : '';
+                $('boliaLbDesc').textContent = it.description || '';
+
+                var voir = $('boliaLbVoir');
+                voir.hidden = !(it.artwork_id && isTrue(it.disponible));
+                voir.onclick = function () {
+                    window.boliaCloseLightbox();
+                    if (typeof viewProductDetailFromAPI === 'function') viewProductDetailFromAPI(it.artwork_id);
+                };
+                var rm = $('boliaLbRemove');
+                rm.hidden = !isAdmin();
+                rm.onclick = function () { boliaRemove(it.id); };
+
+                document.querySelector('.bolia-lb-prev').disabled = st.current <= 0;
+                document.querySelector('.bolia-lb-next').disabled = st.current >= st.items.length - 1 && !st.hasMore;
+
+                var next = st.items[st.current + 1];
+                if (next) (new Image()).src = thumb(next.image_url, 1600);
+                if (st.current >= st.items.length - 3) loadMore();
+            }
+            window.boliaStep = async function (delta) {
+                var n = st.current + delta;
+                if (n < 0 || st.current < 0) return;
+                if (n >= st.items.length) {
+                    if (!st.hasMore) return;
+                    await loadMore();
+                    if (n >= st.items.length) return;
+                }
+                st.current = n;
+                fillLightbox();
+            };
+
+            document.addEventListener('keydown', function (e) {
+                var lb = $('boliaLightbox'), modal = $('boliaAdminModal');
+                if (modal && !modal.hidden && e.key === 'Escape') { window.boliaCloseAdmin(); return; }
+                if (!lb || lb.hidden) return;
+                if (e.key === 'Escape') window.boliaCloseLightbox();
+                else if (e.key === 'ArrowLeft') window.boliaStep(-1);
+                else if (e.key === 'ArrowRight') window.boliaStep(1);
+            });
+            function boliaInitDom() {
+                var lb = $('boliaLightbox');
+                if (!lb) return;
+                lb.addEventListener('click', function (e) {
+                    if (e.target === lb || e.target.classList.contains('bolia-lb-figure')) window.boliaCloseLightbox();
+                });
+                // Glisser du doigt pour passer d'une œuvre à l'autre
+                var x0 = null, y0 = null;
+                lb.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+                lb.addEventListener('touchend', function (e) {
+                    if (x0 === null) return;
+                    var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+                    x0 = null;
+                    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) window.boliaStep(dx < 0 ? 1 : -1);
+                }, { passive: true });
+                var modal = $('boliaAdminModal');
+                if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) window.boliaCloseAdmin(); });
+            }
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boliaInitDom);
+            else boliaInitDom();
+
+            // ── Outils admin ────────────────────────────────────────────
+            window.boliaRemove = async function (id) {
+                if (!isAdmin()) return;
+                if (!confirm('Retirer cette œuvre de la Galerie BOLIA ?')) return;
+                try {
+                    await post({ action: 'remove', id: id });
+                    var i = st.items.findIndex(function (x) { return String(x.id) === String(id); });
+                    if (i >= 0) {
+                        var gone = st.items.splice(i, 1)[0];
+                        if (gone && gone.artwork_id) delete st.added[gone.artwork_id];
+                        st.offset = Math.max(0, st.offset - 1);
+                        st.total = Math.max(0, st.total - 1);
+                    }
+                    buildColumns();
+                    updateCount();
+                    $('boliaEmpty').hidden = st.items.length > 0;
+                    if (!$('boliaLightbox').hidden) {
+                        if (!st.items.length) window.boliaCloseLightbox();
+                        else { st.current = Math.min(st.current, st.items.length - 1); fillLightbox(); }
+                    }
+                    toast('Œuvre retirée de la Galerie BOLIA');
+                } catch (e) {
+                    toast('❌ ' + e.message);
+                }
+            };
+
+            window.boliaOpenAdmin = function () {
+                if (!isAdmin()) { toast('Réservé à l\'administrateur'); return; }
+                $('boliaAdminModal').hidden = false;
+                document.body.style.overflow = 'hidden';
+                window.boliaAdminTab('site');
+            };
+            window.boliaCloseAdmin = function () {
+                $('boliaAdminModal').hidden = true;
+                if ($('boliaLightbox').hidden) document.body.style.overflow = '';
+                if (st.dirty && pageActive()) { reset(); window.scrollTo(0, 0); }
+            };
+            window.boliaAdminTab = function (tab) {
+                document.querySelectorAll('.bolia-tab').forEach(function (b) { b.classList.toggle('active', b.dataset.boliaTab === tab); });
+                $('boliaTabSite').hidden = tab !== 'site';
+                $('boliaTabPhoto').hidden = tab !== 'photo';
+                if (tab === 'site') loadArtworks();
+            };
+
+            async function loadArtworks() {
+                var box = $('boliaPickList');
+                if (st.artworks) { renderPick(); return; }
+                box.innerHTML = '<div class="bolia-status" style="grid-column: 1 / -1;"><span class="bolia-spinner"></span></div>';
+                try {
+                    var r = await fetch('/api_galerie_publique.php?admin=1&limit=200', { cache: 'no-store' });
+                    var d = await r.json();
+                    if (!d.success) throw new Error(d.message || 'erreur');
+                    st.artworks = (d.data || []).filter(function (a) { return a.status === 'publiée' || isTrue(a.is_sold); });
+                    st.items.forEach(function (it) { if (it.artwork_id) st.added[it.artwork_id] = true; });
+                    renderPick();
+                } catch (e) {
+                    box.innerHTML = '';
+                    var p = document.createElement('p');
+                    p.className = 'bolia-hint';
+                    p.textContent = 'Impossible de charger les œuvres du site (' + e.message + ').';
+                    box.appendChild(p);
+                }
+            }
+
+            window.boliaFilterArtworks = function () { if (st.artworks) renderPick(); };
+
+            function renderPick() {
+                var box = $('boliaPickList');
+                var q = norm($('boliaSearch').value.trim());
+                var list = st.artworks.filter(function (a) {
+                    return !q || norm((a.title || '') + ' ' + (a.artist_name || '')).indexOf(q) !== -1;
+                }).slice(0, 120);
+                box.innerHTML = '';
+                if (!list.length) {
+                    var p = document.createElement('p');
+                    p.className = 'bolia-hint';
+                    p.textContent = q ? 'Aucune œuvre ne correspond à cette recherche.' : 'Aucune œuvre publiée pour le moment.';
+                    box.appendChild(p);
+                    return;
+                }
+                list.forEach(function (a) {
+                    var card = document.createElement('div');
+                    card.className = 'bolia-pick';
+                    var img = document.createElement('img');
+                    img.loading = 'lazy';
+                    img.alt = '';
+                    img.src = thumb(a.image_url || (a.photos && a.photos[0]) || '', 320);
+                    card.appendChild(img);
+                    var body = document.createElement('div');
+                    body.className = 'bolia-pick-body';
+                    var t = document.createElement('p'); t.className = 'bolia-pick-title'; t.textContent = a.title || 'Sans titre';
+                    var ar = document.createElement('p'); ar.className = 'bolia-pick-artist'; ar.textContent = a.artist_name || '';
+                    body.appendChild(t); body.appendChild(ar);
+                    if (isTrue(a.is_sold)) {
+                        var sold = document.createElement('span'); sold.className = 'bolia-pick-sold'; sold.textContent = 'Vendue';
+                        body.appendChild(sold);
+                    }
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'bolia-btn bolia-btn-primary';
+                    if (st.added[a.id]) { btn.disabled = true; btn.textContent = '✓ Dans BOLIA'; }
+                    else { btn.textContent = 'Ajouter'; btn.onclick = function () { addArtwork(a, btn); }; }
+                    body.appendChild(btn);
+                    card.appendChild(body);
+                    box.appendChild(card);
+                });
+            }
+
+            async function addArtwork(a, btn) {
+                btn.disabled = true;
+                btn.textContent = 'Ajout…';
+                try {
+                    var src = a.image_url || (a.photos && a.photos[0]);
+                    if (!src) throw new Error('cette œuvre n\'a pas de photo.');
+                    // Anciennes photos enregistrées en base64 : envoyées une fois sur Cloudinary pour un mur léger
+                    var url = window.ArkylImages ? await ArkylImages.publishOne(src, 'artwork', 'arkyl/bolia') : src;
+                    var dim = await imageSize(url);
+                    await post({
+                        action: 'add', artwork_id: a.id, image_url: url, title: a.title || '',
+                        artist_name: a.artist_name || '', description: a.description || '', width: dim.w, height: dim.h
+                    });
+                    st.added[a.id] = true;
+                    st.dirty = true;
+                    btn.textContent = '✓ Dans BOLIA';
+                    toast('✨ « ' + (a.title || 'Œuvre') + ' » est maintenant dans la Galerie BOLIA');
+                } catch (e) {
+                    if (e.status === 409) { st.added[a.id] = true; btn.textContent = '✓ Dans BOLIA'; toast('Cette œuvre est déjà dans la Galerie BOLIA'); return; }
+                    btn.disabled = false;
+                    btn.textContent = 'Ajouter';
+                    toast('❌ ' + e.message);
+                }
+            }
+
+            window.boliaPreviewFile = function (input) {
+                var f = input.files && input.files[0];
+                var prev = $('boliaFilePreview');
+                if (prev.dataset.url) { URL.revokeObjectURL(prev.dataset.url); delete prev.dataset.url; }
+                if (!f) { prev.hidden = true; return; }
+                var u = URL.createObjectURL(f);
+                prev.dataset.url = u;
+                prev.src = u;
+                prev.hidden = false;
+                $('boliaFileLabel').textContent = f.name + ' — touchez pour changer';
+            };
+
+            window.boliaAddPhoto = async function () {
+                if (!isAdmin()) return;
+                var input = $('boliaFile');
+                var f = input.files && input.files[0];
+                if (!f) { toast('Choisissez d\'abord une photo'); return; }
+                var btn = $('boliaPhotoSubmit');
+                btn.disabled = true;
+                btn.textContent = 'Préparation de la photo…';
+                try {
+                    var blob = await ArkylImages.compress(f, 'artwork');
+                    var local = URL.createObjectURL(blob);
+                    var dim = await imageSize(local);
+                    URL.revokeObjectURL(local);
+                    btn.textContent = 'Envoi…';
+                    var url = (await ArkylImages.publishDataUrl(await ArkylImages.blobToDataURL(blob), 'artwork', 'arkyl/bolia')).url;
+                    await post({
+                        action: 'add', image_url: url,
+                        title: $('boliaPhotoTitle').value.trim(), artist_name: $('boliaPhotoArtist').value.trim(),
+                        description: $('boliaPhotoDesc').value.trim(), width: dim.w, height: dim.h
+                    });
+                    input.value = '';
+                    window.boliaPreviewFile(input);
+                    $('boliaFileLabel').textContent = 'Choisir une photo (jusqu\'à 60 Mo, elle sera allégée sans perdre en qualité)';
+                    $('boliaPhotoTitle').value = $('boliaPhotoArtist').value = $('boliaPhotoDesc').value = '';
+                    st.dirty = true;
+                    toast('✨ Photo publiée dans la Galerie BOLIA');
+                    window.boliaCloseAdmin();
+                } catch (e) {
+                    toast('❌ ' + (e.message || 'envoi impossible'));
+                } finally {
+                    btn.disabled = false;
+                    btn.textContent = 'Publier dans BOLIA';
+                }
+            };
+        })();

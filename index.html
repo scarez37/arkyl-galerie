@@ -218,7 +218,7 @@
         </button>
 
         <!-- Galerie BOLIA -->
-        <button class="hamburger-menu-item" id="galerieBoliaBtn" onclick="navigateTo('myArtists'); toggleHamburgerMenu()">
+        <button class="hamburger-menu-item" id="galerieBoliaBtn" onclick="navigateTo('bolia'); toggleHamburgerMenu()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                 <defs><linearGradient id="g-bolia" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d4af37"/><stop offset="100%" stop-color="#a07820" stop-opacity="0.8"/></linearGradient></defs>
                 <rect x="3" y="3" width="18" height="18" rx="2" stroke="url(#g-bolia)" stroke-width="2" fill="none"/>
@@ -226,6 +226,14 @@
                 <circle cx="8.5" cy="8.5" r="1.5" fill="url(#g-bolia)"/>
             </svg>
             <span style="color: #d4af37;">Galerie BOLIA</span>
+        </button>
+
+        <!-- Mes artistes : artistes suivis et leurs publications -->
+        <button class="hamburger-menu-item" id="mesArtistesBtn" onclick="navigateTo('myArtists'); toggleHamburgerMenu()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d4af37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3 3 0 0 1 0 6"/><path d="M18 14.3c1.8.8 3 2.6 3 4.7"/>
+            </svg>
+            <span>Mes artistes</span>
         </button>
 
 
@@ -549,7 +557,7 @@
 
 <!-- ==================== HOME PAGE ==================== -->
     <div id="homePage" class="page active">
-        <h1 class="page-title"> d'Art Africaine</h1>
+        <h1 class="page-title">Galerie d'Art Africain</h1>
         <p class="page-subtitle">Découvrez des œuvres authentiques créées par les meilleurs artistes africains</p>
         
         <!-- News Ticker - Liquid Glass Style -->
@@ -761,7 +769,7 @@
         <div style="position: sticky; top: 90px; background: rgba(255, 253, 249, 0.92); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); z-index: 100; border-bottom: 1px solid rgba(196, 140, 100, 0.12); padding: 20px 0; box-shadow: 0 4px 20px rgba(160, 90, 50, 0.05);">
             <div style="max-width: 680px; margin: 0 auto; padding: 0 16px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; flex-wrap: wrap; gap: 12px;">
-                    <h1 style="font-size: 32px; font-weight: 800; color: #3d2010; margin: 0; letter-spacing: -0.5px; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif; text-shadow: none;">Galerie BOLIA</h1>
+                    <h1 style="font-size: 32px; font-weight: 800; color: #3d2010; margin: 0; letter-spacing: -0.5px; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif; text-shadow: none;">Mes artistes</h1>
                     <button onclick="navigateTo('home')" style="background: rgba(196, 106, 75, 0.12); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(196, 106, 75, 0.35); color: #7a3a18; padding: 10px 20px; border-radius: 24px; font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.3s ease; box-shadow: 0 4px 15px rgba(196, 106, 75, 0.1); white-space: nowrap;" onmouseover="this.style.transform='translateY(-2px)'; this.style.background='rgba(196, 106, 75, 0.22)'; this.style.boxShadow='0 6px 20px rgba(196, 106, 75, 0.18)'" onmouseout="this.style.transform='translateY(0)'; this.style.background='rgba(196, 106, 75, 0.12)'; this.style.boxShadow='0 4px 15px rgba(196, 106, 75, 0.1)'">
                         ✨ Découvrir
                     </button>
@@ -814,6 +822,80 @@
         </div>
         <!-- Fin content wrapper glassmorphism -->
 
+    </div>
+
+    <!-- ==================== GALERIE BOLIA ==================== -->
+    <!-- Vitrine choisie par l'administrateur (œuvres vendues ou non) : on la parcourt comme un mur d'images. -->
+    <div id="boliaPage" class="page bolia-page">
+        <header class="bolia-head">
+            <p class="bolia-kicker">Vitrine ARKYL</p>
+            <h1 class="bolia-title">Galerie BOLIA</h1>
+            <p class="bolia-sub">Des œuvres et des créations choisies pour vous inspirer — certaines ont déjà trouvé leur collectionneur.</p>
+            <div class="bolia-admin-bar" id="boliaAdminBar" hidden>
+                <button type="button" class="bolia-btn bolia-btn-primary" onclick="boliaOpenAdmin()">＋ Mettre une œuvre en valeur</button>
+                <span class="bolia-count" id="boliaCount"></span>
+            </div>
+        </header>
+
+        <div class="bolia-grid" id="boliaGrid" aria-live="polite"></div>
+
+        <div class="bolia-empty" id="boliaEmpty" hidden>
+            <div class="bolia-empty-icon">🖼️</div>
+            <p>La Galerie BOLIA se prépare. Les premières œuvres arrivent bientôt.</p>
+        </div>
+        <div class="bolia-status" id="boliaStatus"></div>
+        <div id="boliaSentinel" style="height: 1px;"></div>
+    </div>
+
+    <!-- Visionneuse BOLIA -->
+    <div class="bolia-lightbox" id="boliaLightbox" hidden role="dialog" aria-modal="true" aria-label="Œuvre de la Galerie BOLIA">
+        <button type="button" class="bolia-lb-close" onclick="boliaCloseLightbox()" aria-label="Fermer">✕</button>
+        <button type="button" class="bolia-lb-nav bolia-lb-prev" onclick="boliaStep(-1)" aria-label="Précédente">‹</button>
+        <figure class="bolia-lb-figure">
+            <img id="boliaLbImg" alt="">
+            <figcaption class="bolia-lb-info">
+                <h2 id="boliaLbTitle"></h2>
+                <p class="bolia-lb-artist" id="boliaLbArtist"></p>
+                <p class="bolia-lb-desc" id="boliaLbDesc"></p>
+                <div class="bolia-lb-actions">
+                    <button type="button" class="bolia-btn bolia-btn-light" id="boliaLbVoir" hidden>Voir l'œuvre en galerie</button>
+                    <button type="button" class="bolia-btn bolia-btn-danger" id="boliaLbRemove" hidden>Retirer de BOLIA</button>
+                </div>
+            </figcaption>
+        </figure>
+        <button type="button" class="bolia-lb-nav bolia-lb-next" onclick="boliaStep(1)" aria-label="Suivante">›</button>
+    </div>
+
+    <!-- Outils admin : ajouter une œuvre à BOLIA -->
+    <div class="bolia-modal" id="boliaAdminModal" hidden role="dialog" aria-modal="true" aria-labelledby="boliaAdminTitle">
+        <div class="bolia-modal-card">
+            <div class="bolia-modal-head">
+                <h2 id="boliaAdminTitle">Mettre une œuvre en valeur</h2>
+                <button type="button" class="bolia-lb-close bolia-modal-close" onclick="boliaCloseAdmin()" aria-label="Fermer">✕</button>
+            </div>
+            <div class="bolia-tabs">
+                <button type="button" class="bolia-tab active" data-bolia-tab="site" onclick="boliaAdminTab('site')">Œuvres du site</button>
+                <button type="button" class="bolia-tab" data-bolia-tab="photo" onclick="boliaAdminTab('photo')">Importer une photo</button>
+            </div>
+
+            <div class="bolia-tabpanel" id="boliaTabSite">
+                <input type="search" id="boliaSearch" class="bolia-input" placeholder="Rechercher une œuvre ou un artiste…" oninput="boliaFilterArtworks()">
+                <p class="bolia-hint">Les œuvres vendues peuvent aussi être mises en valeur.</p>
+                <div class="bolia-pick-list" id="boliaPickList"></div>
+            </div>
+
+            <div class="bolia-tabpanel" id="boliaTabPhoto" hidden>
+                <label class="bolia-drop" for="boliaFile">
+                    <img id="boliaFilePreview" alt="" hidden>
+                    <span id="boliaFileLabel">Choisir une photo (jusqu'à 60 Mo, elle sera allégée sans perdre en qualité)</span>
+                </label>
+                <input type="file" id="boliaFile" accept="image/*" hidden onchange="boliaPreviewFile(this)">
+                <input type="text" id="boliaPhotoTitle" class="bolia-input" maxlength="200" placeholder="Titre (facultatif)">
+                <input type="text" id="boliaPhotoArtist" class="bolia-input" maxlength="200" placeholder="Artiste ou auteur (facultatif)">
+                <textarea id="boliaPhotoDesc" class="bolia-input" rows="3" maxlength="1000" placeholder="Quelques mots sur l'œuvre (facultatif)"></textarea>
+                <button type="button" class="bolia-btn bolia-btn-primary bolia-btn-block" id="boliaPhotoSubmit" onclick="boliaAddPhoto()">Publier dans BOLIA</button>
+            </div>
+        </div>
     </div>
 
     <!-- ==================== ADMIN PAGES + MODALS (3-admin-modales.html) ==================== -->
@@ -1306,7 +1388,7 @@
                     <div class="stat-card"><div class="stat-icon"></div><div class="stat-value" id="totalArtworks">0</div><div class="stat-label">Œuvres Totales</div></div>
                     <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-value" id="totalRevenue">0 FCFA</div><div class="stat-label">Revenus Totaux</div></div>
                     <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-value" id="totalSales">0</div><div class="stat-label">Ventes</div></div>
-                    <div class="stat-card"><div class="stat-icon">⭐</div><div class="stat-value" id="avgRating">0</div><div class="stat-label">Note Moyenne</div></div>
+                    <div class="stat-card"><div class="stat-icon">👥</div><div class="stat-value" id="followersCount">0</div><div class="stat-label">Abonnés</div></div>
                 </div>
                 <div class="section">
                     <div class="section-header"><h2 class="section-title">📈 Activité Récente</h2></div>
@@ -2016,7 +2098,7 @@
                     <div class="stat-card"><div class="stat-icon"></div><div class="stat-value" id="totalArtworks">0</div><div class="stat-label">Œuvres Totales</div></div>
                     <div class="stat-card"><div class="stat-icon">💰</div><div class="stat-value" id="totalRevenue">0 FCFA</div><div class="stat-label">Revenus Totaux</div></div>
                     <div class="stat-card"><div class="stat-icon">📦</div><div class="stat-value" id="totalSales">0</div><div class="stat-label">Ventes</div></div>
-                    <div class="stat-card"><div class="stat-icon">⭐</div><div class="stat-value" id="avgRating">0</div><div class="stat-label">Note Moyenne</div></div>
+                    <div class="stat-card"><div class="stat-icon">👥</div><div class="stat-value" id="followersCount">0</div><div class="stat-label">Abonnés</div></div>
                 </div>
                 <div class="section">
                     <div class="section-header"><h2 class="section-title">📈 Activité Récente</h2></div>

@@ -109,9 +109,13 @@ function arkylEcdsaDerToRaw(string $der): string {
 
 /** En-tête Authorization VAPID pour un service de notification donné (RFC 8292). */
 function arkylVapidAuthorization(PDO $db, string $endpoint): string {
+    static $memo = [];
     $k = arkylVapidKeys($db);
     $p = parse_url($endpoint);
     $aud = $p['scheme'] . '://' . $p['host'] . (isset($p['port']) ? ':' . $p['port'] : '');
+    if (isset($memo[$aud]) && $memo[$aud]['until'] > time()) {
+        return $memo[$aud]['header'];
+    }
     $sub = getenv('VAPID_SUBJECT') ?: (getenv('APP_URL') ?: 'https://arkyl-galerie.vercel.app');
     if (strpos($sub, 'mailto:') !== 0 && strpos($sub, 'https://') !== 0) {
         $sub = 'https://arkyl-galerie.vercel.app';
@@ -121,7 +125,9 @@ function arkylVapidAuthorization(PDO $db, string $endpoint): string {
     if (!openssl_sign("$h.$c", $der, $k['private_pem'], OPENSSL_ALGO_SHA256)) {
         throw new RuntimeException('Signature VAPID impossible');
     }
-    return 'vapid t=' . "$h.$c." . arkylB64uEncode(arkylEcdsaDerToRaw($der)) . ', k=' . $k['public'];
+    $header = 'vapid t=' . "$h.$c." . arkylB64uEncode(arkylEcdsaDerToRaw($der)) . ', k=' . $k['public'];
+    $memo[$aud] = ['header' => $header, 'until' => time() + 3600];
+    return $header;
 }
 
 /**
@@ -179,8 +185,8 @@ function arkylPushEndpointAllowed(string $endpoint): bool {
     return false;
 }
 
-/** Envoie un message chiffré à un appareil. Retourne le code HTTP du service (0 = injoignable). */
-function arkylPushSend(PDO $db, array $sub, array $message): int {
+/** Prépare la requête (chiffrée et signée) vers un appareil. */
+function arkylPushRequest(PDO $db, array $sub, array $message) {
     $body = arkylPushEncrypt(json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $sub['p256dh'], $sub['auth']);
     $ch = curl_init($sub['endpoint']);
     curl_setopt_array($ch, [
@@ -197,6 +203,12 @@ function arkylPushSend(PDO $db, array $sub, array $message): int {
             'Authorization: ' . arkylVapidAuthorization($db, $sub['endpoint']),
         ],
     ]);
+    return $ch;
+}
+
+/** Envoie un message chiffré à un appareil. Retourne le code HTTP du service (0 = injoignable). */
+function arkylPushSend(PDO $db, array $sub, array $message): int {
+    $ch = arkylPushRequest($db, $sub, $message);
     curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
     curl_close($ch);
@@ -225,13 +237,31 @@ function arkylPushToKeys(PDO $db, array $keys, string $title, string $body, stri
             'tag'   => $tag,
         ];
         $sent = 0;
-        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $sub) {
-            try {
-                $code = arkylPushSend($db, $sub, $message);
-            } catch (Throwable $e) {
-                error_log('ARKYL push : ' . $e->getMessage());
-                continue;
-            }
+        // Envoi EN PARALLÈLE (par paquets de 50) : un artiste suivi par des centaines de personnes
+        // ne doit pas faire attendre sa publication.
+        foreach (array_chunk($st->fetchAll(PDO::FETCH_ASSOC), 50) as $batch) {
+          $mh = curl_multi_init();
+          $handles = [];
+          foreach ($batch as $sub) {
+              try {
+                  $ch = arkylPushRequest($db, $sub, $message);
+              } catch (Throwable $e) {
+                  error_log('ARKYL push : ' . $e->getMessage());
+                  continue;
+              }
+              curl_multi_add_handle($mh, $ch);
+              $handles[] = [$ch, $sub];
+          }
+          do {
+              $status = curl_multi_exec($mh, $running);
+              if ($running) {
+                  curl_multi_select($mh, 1.0);
+              }
+          } while ($running && $status === CURLM_OK);
+          foreach ($handles as [$ch, $sub]) {
+            $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
             if ($code >= 200 && $code < 300) {
                 $sent++;
                 $db->prepare('UPDATE push_subscriptions SET last_success_at = NOW() WHERE id = :id')->execute([':id' => $sub['id']]);
@@ -241,6 +271,8 @@ function arkylPushToKeys(PDO $db, array $keys, string $title, string $body, stri
             } else {
                 error_log("ARKYL push : réponse $code du service de notification");
             }
+          }
+          curl_multi_close($mh);
         }
         return $sent;
     } catch (Throwable $e) {

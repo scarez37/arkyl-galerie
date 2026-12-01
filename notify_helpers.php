@@ -146,6 +146,42 @@ function arkylNotifyAdmins(PDO $db, string $title, string $message, bool $email 
     }
 }
 
+/**
+ * Abonnés d'un artiste : notification dans l'appli + sur le téléphone quand il publie.
+ * (Pas d'e-mail : un artiste suivi par beaucoup de monde épuiserait vite le quota d'e-mails.)
+ * Retourne le nombre d'abonnés prévenus.
+ */
+function arkylNotifyFollowers(PDO $db, string $artistId, string $type, string $title, string $message, string $url = '/'): int {
+    if ($artistId === '') {
+        return 0;
+    }
+    try {
+        $st = $db->prepare('SELECT DISTINCT user_id FROM followers WHERE artist_id = :a');
+        $st->execute([':a' => $artistId]);
+        $users = array_values(array_filter($st->fetchAll(PDO::FETCH_COLUMN)));
+        if (!$users) {
+            return 0;
+        }
+        $db->exec("
+            CREATE TABLE IF NOT EXISTS client_notifications (
+                id SERIAL PRIMARY KEY, user_id VARCHAR(255), type VARCHAR(100) DEFAULT 'shipped',
+                order_id INTEGER, order_number VARCHAR(255), title VARCHAR(255), message TEXT,
+                is_read BOOLEAN DEFAULT FALSE, created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            )
+        ");
+        $ins = $db->prepare("INSERT INTO client_notifications (user_id, type, order_id, order_number, title, message)
+                             VALUES (:u, :type, NULL, '', :t, :m)");
+        foreach ($users as $u) {
+            $ins->execute([':u' => (string) $u, ':type' => $type, ':t' => $title, ':m' => $message]);
+        }
+        arkylPushToKeys($db, $users, $title, $message, $url, $type . '-' . $artistId);
+        return count($users);
+    } catch (Throwable $e) {
+        error_log('ARKYL notification abonnés : ' . $e->getMessage());
+        return 0;
+    }
+}
+
 function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, $shippingAddress = '', $shippingName = '') {
 
     // S'assurer que la table est à jour

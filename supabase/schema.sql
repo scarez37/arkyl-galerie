@@ -330,6 +330,21 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 -- ─── INDEX ──────────────────────────────────────────────────────────
+-- ─── GALERIE BOLIA (vitrine choisie par l'admin, œuvres vendues comprises) ─
+CREATE TABLE IF NOT EXISTS bolia_items (
+    id          SERIAL PRIMARY KEY,
+    artwork_id  INTEGER,                  -- œuvre du site (vendue ou non) ; NULL = photo importée
+    image_url   TEXT NOT NULL,
+    title       TEXT,
+    artist_name TEXT,
+    description TEXT,
+    width       INTEGER,                  -- proportions de l'image (mosaïque sans sauts)
+    height      INTEGER,
+    created_by  TEXT,
+    created_at  TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_bolia_created ON bolia_items (created_at DESC);
+
 -- ─── NOTIFICATIONS SUR LE TÉLÉPHONE (Web Push) ──────────────────────
 -- Un abonnement par appareil, rattaché aux identifiants de la personne connectée (ou « admin »).
 CREATE TABLE IF NOT EXISTS push_subscriptions (

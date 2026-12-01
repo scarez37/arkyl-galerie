@@ -7,6 +7,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/notify_helpers.php';   // abonnés prévenus des nouvelles publications
 
 function getAllPosts($db) {
     $stmt = $db->query("SELECT * FROM artist_posts ORDER BY created_at DESC");
@@ -98,6 +99,15 @@ try {
             ':caption'       => $body['caption']       ?? '',
             ':created_at'    => $body['created_at']    ?? date('Y-m-d H:i:s'),
         ]);
+        if ($stmt->rowCount() > 0) {
+            // Les abonnés de l'artiste sont prévenus (appli + téléphone)
+            $postArtistId = !empty($body['artist_id']) ? arkylActorId($body['artist_id'], false) : (arkylArtistId($authP) ?? (string) $authP['sub']);
+            $caption = trim((string) ($body['caption'] ?? ''));
+            arkylNotifyFollowers($db, (string) $postArtistId, 'new_post',
+                '📸 ' . ($body['artist_name'] ?? 'Un artiste') . ' a partagé une publication',
+                $caption !== '' ? mb_substr($caption, 0, 140) : 'Découvrez sa nouvelle publication sur ARKYL.',
+                '/?ouvrir=artistes');
+        }
         echo json_encode(['success' => true, 'posts' => getAllPosts($db)]);
         exit;
     }

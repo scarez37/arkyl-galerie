@@ -6674,7 +6674,8 @@
         /* Visionneuse */
         .bolia-lightbox {
             position: fixed; inset: 0; z-index: 10050; background: rgba(18, 11, 6, .94);
-            display: flex; align-items: center; justify-content: center; padding: 56px 64px 24px;
+            display: flex; align-items: center; justify-content: center;
+            padding: calc(56px + var(--sat, 0px)) 64px calc(24px + var(--sab, 0px));
         }
         .bolia-lightbox[hidden] { display: none; }
         .bolia-lb-figure {
@@ -6706,11 +6707,12 @@
         /* Fenêtre admin */
         .bolia-modal {
             position: fixed; inset: 0; z-index: 10060; background: rgba(30, 16, 6, .55);
-            display: flex; align-items: center; justify-content: center; padding: 16px;
+            display: flex; align-items: center; justify-content: center;
+            padding: calc(16px + var(--sat, 0px)) 16px calc(16px + var(--sab, 0px));
         }
         .bolia-modal[hidden] { display: none; }
         .bolia-modal-card {
-            width: 100%; max-width: 720px; max-height: calc(100vh - 32px); overflow: auto; background: #fffaf4;
+            width: 100%; max-width: 720px; max-height: calc(100vh - 32px - var(--sat, 0px) - var(--sab, 0px)); overflow: auto; background: #fffaf4;
             color: #2f1d10; border-radius: 20px; padding: 20px; box-shadow: 0 24px 70px rgba(0, 0, 0, .3);
             font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
         }
@@ -6753,7 +6755,7 @@
             .bolia-pin-img { border-radius: 12px; }
             .bolia-pin-title { font-size: 13px; }
             .bolia-sub { font-size: 14px; }
-            .bolia-lightbox { padding: 60px 0 0; align-items: flex-start; overflow-y: auto; }
+            .bolia-lightbox { padding: calc(60px + var(--sat, 0px)) 0 var(--sab, 0px); align-items: flex-start; overflow-y: auto; }
             .bolia-lb-figure { flex-direction: column; gap: 16px; }
             .bolia-lb-figure img { max-width: 100%; max-height: 68vh; border-radius: 0; }
             .bolia-lb-info { flex: none; width: 100%; padding: 0 20px 32px; box-sizing: border-box; }
@@ -6762,4 +6764,66 @@
             .bolia-lb-prev { left: 6px; }
             .bolia-lb-next { right: 6px; }
             .bolia-pick-list { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        }
+
+
+        /* ==================== APPLI INSTALLÉE SUR TÉLÉPHONE ==================== */
+        /* iPhone : l'appli installée s'affiche aussi sous l'heure et la batterie (en haut) et jusqu'à la barre
+           d'accueil (en bas). Ces marges valent 0 dans un navigateur et sur la plupart des Android. */
+        :root {
+            --sat: env(safe-area-inset-top, 0px);
+            --sab: env(safe-area-inset-bottom, 0px);
+            --sal: env(safe-area-inset-left, 0px);
+            --sar: env(safe-area-inset-right, 0px);
+        }
+        #main-content.visible { padding-top: var(--sat); }
+        .top-nav, #authContainer, .notifications-panel, .auto-update-indicator,
+        #imageLightboxClose, .bolia-lb-close { margin-top: var(--sat); }
+        .hamburger-dropdown { padding-top: calc(100px + var(--sat)); padding-bottom: var(--sab); }
+        .modal { box-sizing: border-box; padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+        .back-button, .toast, .floating-gallery-btn { margin-bottom: var(--sab); }
+        .back-button { margin-left: var(--sal); }
+
+        /* Guide « Installer l'application » (iPhone, navigateurs intégrés de Facebook/Instagram…) */
+        .arkyl-install-guide {
+            position: fixed; inset: 0; z-index: 10080; background: rgba(10, 6, 3, 0.72);
+            display: flex; align-items: flex-end; justify-content: center;
+            padding: calc(16px + var(--sat)) 12px calc(16px + var(--sab));
+        }
+        .arkyl-install-card {
+            width: 100%; max-width: 440px; max-height: calc(100vh - 32px - var(--sat) - var(--sab)); overflow: auto;
+            box-sizing: border-box; background: #241c17; color: #fff; border: 1px solid rgba(212, 175, 55, 0.45);
+            border-radius: 20px; padding: 22px 20px 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+            font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif; animation: arkylGuideIn 0.25s ease;
+        }
+        @keyframes arkylGuideIn { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+        .arkyl-install-icon { width: 56px; height: 56px; border-radius: 14px; display: block; margin: 0 auto 10px; }
+        .arkyl-install-card h2 { margin: 0 0 8px; text-align: center; font-size: 19px; color: #fff; text-shadow: none; }
+        .arkyl-install-intro { margin: 0 0 14px; text-align: center; font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, 0.8); }
+        .arkyl-install-card ol { margin: 0; padding: 0; list-style: none; counter-reset: arkylstep; display: flex; flex-direction: column; gap: 10px; }
+        .arkyl-install-card li {
+            counter-increment: arkylstep; position: relative; padding: 10px 12px 10px 46px;
+            background: rgba(255, 255, 255, 0.06); border-radius: 12px; font-size: 14.5px; line-height: 1.45;
+        }
+        .arkyl-install-card li::before {
+            content: counter(arkylstep); position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+            width: 24px; height: 24px; border-radius: 50%; background: #d4af37; color: #241c17;
+            font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center;
+        }
+        .arkyl-install-card b { color: #f1d27a; }
+        .arkyl-install-note { margin: 12px 0 0; font-size: 12.5px; color: rgba(255, 255, 255, 0.65); text-align: center; line-height: 1.45; }
+        .arkyl-install-actions { display: flex; gap: 10px; margin-top: 16px; }
+        .arkyl-install-actions button {
+            flex: 1; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer; border: none;
+        }
+        .arkyl-install-primary { background: #c46a4b; color: #fff; }
+        .arkyl-install-secondary { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.3) !important; }
+        @media (min-width: 700px) { .arkyl-install-guide { align-items: center; } }
+
+        /* Bandeau « Pas de connexion » */
+        .arkyl-offline-bar {
+            position: fixed; left: 12px; right: 12px; bottom: calc(92px + var(--sab)); z-index: 9997;
+            max-width: 520px; margin: 0 auto; box-sizing: border-box; background: #3a2a1f; color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; padding: 10px 14px;
+            font-size: 13.5px; line-height: 1.4; text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
         }

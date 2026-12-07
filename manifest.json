@@ -1,11 +1,16 @@
 {
-  "name": "ARKYL",
+  "id": "/",
+  "name": "ARKYL — Galerie d'Art Africain",
   "short_name": "ARKYL",
-  "description": "Galerie d'Art Africain",
+  "description": "Découvrez, suivez et achetez des œuvres d'artistes africains.",
+  "lang": "fr",
+  "dir": "ltr",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#c9a84c",
+  "background_color": "#1a1a1a",
+  "theme_color": "#1a1a1a",
+  "categories": ["shopping", "lifestyle"],
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -24,12 +29,29 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/favicon.ico",
-      "sizes": "any",
-      "type": "image/x-icon"
     }
   ],
-  "scope": "/"
+  "shortcuts": [
+    {
+      "name": "Galerie BOLIA",
+      "short_name": "BOLIA",
+      "description": "La vitrine des œuvres choisies par ARKYL",
+      "url": "/?ouvrir=bolia",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Mes commandes",
+      "short_name": "Commandes",
+      "description": "Suivre mes commandes et mes ventes",
+      "url": "/?ouvrir=commandes",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Mes artistes",
+      "short_name": "Artistes",
+      "description": "Les publications des artistes que je suis",
+      "url": "/?ouvrir=artistes",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
 }

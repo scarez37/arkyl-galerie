@@ -3,18 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <script src="/api-client.js"></script>
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
     <link rel="manifest" href="/manifest.json">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="ARKYL">
-    <link rel="apple-touch-icon" href="/favicon.ico">
     <link rel="icon" href="/favicon.ico">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ARKYL - La Galerie d'Art Africain</title>
     <!-- PWA: Meta tags pour iOS installabilité -->
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#0a0a0a">
+    <meta name="theme-color" content="#1a1a1a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Montserrat:wght@300;400;600;700&family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -226,6 +225,14 @@
                 <circle cx="8.5" cy="8.5" r="1.5" fill="url(#g-bolia)"/>
             </svg>
             <span style="color: #d4af37;">Galerie BOLIA</span>
+        </button>
+
+        <!-- Installer l'application (caché quand ARKYL est déjà ouverte comme appli) -->
+        <button class="hamburger-menu-item" id="hamburgerInstallBtn" onclick="closeHamburgerMenu(); installPWA()" style="display:none;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d4af37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m0 0l-3-3m3 3l3-3"/><path d="M10 18h4"/>
+            </svg>
+            <span>Installer l'application</span>
         </button>
 
         <!-- Mes artistes : artistes suivis et leurs publications -->
@@ -2470,20 +2477,7 @@
 
     <script src="app.js" defer></script>
 
-    <!-- ✅ Enregistrer le Service Worker pour activer la PWA -->
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/service-worker.js')
-                    .then((registration) => {
-                        console.log('[PWA] ✅ Service Worker enregistré:', registration);
-                    })
-                    .catch((error) => {
-                        console.warn('[PWA] ⚠️ Erreur Service Worker:', error);
-                    });
-            });
-        }
-    </script>
+    <!-- Service worker (appli installable, notifications) : enregistré au début de app.js -->
 
 </body>
 </html>

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v7';
+const CACHE_NAME = 'arkyl-v8';
 // Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',

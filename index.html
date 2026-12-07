@@ -19,7 +19,9 @@
     <meta name="theme-color" content="#1a1a1a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Montserrat:wght@300;400;600;700&family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Polices Google : chargées sans bloquer l'affichage (la page s'affiche tout de suite, les polices arrivent juste après) -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Montserrat:wght@300;400;600;700&family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Montserrat:wght@300;400;600;700&family=Poppins:wght@300;400;500;600;700;800&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <!-- Google Sign-In -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <link rel="stylesheet" href="style.css">
@@ -59,6 +61,24 @@
             transform: scale(0.98);
         }
     </style>
+    <!-- Réveil du serveur dès l'ouverture : le serveur des œuvres (offre gratuite) s'endort après 15 min
+         sans visite et met jusqu'à une minute à repartir. On lui demande la première page de la galerie
+         tout de suite, pendant l'écran d'accueil ; app.js réutilise cette réponse (pas de double appel). -->
+    <script>
+        (function () {
+            try {
+                var c = JSON.parse(localStorage.getItem('arkyl_galerie_v3') || 'null');
+                if (c && c.ts && Date.now() - c.ts < 4 * 60 * 1000) return;   // galerie récente déjà en mémoire
+            } catch (e) { /* mémoire indisponible : on charge */ }
+            if (!window.fetch) return;
+            var p = fetch('/api_galerie_publique.php?limit=25&offset=0&t=' + Date.now()).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            });
+            p.catch(function () { /* app.js réessaie */ });
+            window.__arkylGaleriePrefetch = { p: p, t: Date.now() };
+        })();
+    </script>
     <!-- ✅ enterGallery définie inline pour éviter "not defined" si app.js est encore en chargement -->
     <script>
         function enterGallery() {
@@ -71,7 +91,7 @@
                 mainContent.classList.add('visible');
                 // app.js prendra le relais une fois chargé
                 if (typeof init === 'function') init();
-            }, 1000);
+            }, 600);
         }
     </script>
 </head>

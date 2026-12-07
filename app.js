@@ -32,7 +32,7 @@ function safeUrl(value) {
                     introPage.style.display = 'none';
                     mainContent.classList.add('visible');
                     if (typeof init === 'function') init();
-                }, 1000);
+                }, 600);
             };
         })();
 
@@ -12708,7 +12708,7 @@ function safeUrl(value) {
         // ==================== INIT ====================
         // Déclarations nécessaires avant init() (évite le TDZ)
         var currentOffset = 0;
-        var ITEMS_PER_LOAD = 25;   // premier lot de 25 — lazy-load image par image
+        var ITEMS_PER_LOAD = 25;   // premier lot de 25 — lazy-load image par image (même nombre dans index.html : réveil du serveur)
         var isLoading = false;
         // ⭐ Circuit breaker : stoppe les retries automatiques si le serveur est down
         var _serverErrorCount = 0;
@@ -13184,7 +13184,7 @@ function safeUrl(value) {
 
     // ==================== CHARGEMENT PROGRESSIF DE LA GALERIE ====================
 
-    const _GALERIE_CACHE_KEY = 'arkyl_galerie_v3';
+    const _GALERIE_CACHE_KEY = 'arkyl_galerie_v3';           // même nom et même durée dans index.html (réveil du serveur)
     const _GALERIE_CACHE_TTL = 4 * 60 * 1000; // 4 minutes : fraîcheur acceptable
 
     /* ── Lecture cache ── */
@@ -13259,8 +13259,8 @@ function safeUrl(value) {
     async function _revaliderEnArrierePlan() {
         try {
             const urlAPI = `/api_galerie_publique.php?limit=${ITEMS_PER_LOAD}&offset=0&t=${Date.now()}`;
-            const reponse = await fetch(urlAPI);
-            const resultat = await reponse.json();
+            const pre = _prendrePrechargementGalerie();   // demandé dès l'ouverture du site (index.html)
+            const resultat = pre ? await pre : await (await fetch(urlAPI)).json();
             if (resultat.success && resultat.data?.length > 0) {
                 _ecrireCache(resultat.data, resultat.data.length >= ITEMS_PER_LOAD);
                 console.log('🔄 Cache mis à jour en arrière-plan');
@@ -13306,8 +13306,11 @@ function safeUrl(value) {
             
             console.log(`📥 Chargement des œuvres ${currentOffset} à ${currentOffset + ITEMS_PER_LOAD}...`);
             
-            const reponse = await fetch(urlAPI);
-            const resultat = await reponse.json();
+            // Première page : le serveur peut être en train de se réveiller → message + nouvel essai automatique
+            const resultat = currentOffset === 0
+                ? await _premierePageGalerie(urlAPI, grille)
+                : await (await fetch(urlAPI)).json();
+            if (resultat === null) return;   // toujours pas de réponse : message + bouton « Réessayer » affichés
 
             if (currentOffset === 0) {
                 grille.innerHTML = ''; // Vider les squelettes au premier chargement réel
@@ -13358,6 +13361,90 @@ function safeUrl(value) {
         } finally {
             isLoading = false;
         }
+    }
+
+    // ── Premier affichage de la galerie : serveur qui se réveille ──────────────
+    // Le serveur des œuvres (offre gratuite) s'endort après 15 min sans visite et met jusqu'à
+    // une minute à repartir. Avant : des cases vides sans explication, puis « réessaie dans un
+    // instant » si la réponse n'arrivait pas. Maintenant : un message rassurant avec une barre
+    // de progression, et de nouveaux essais automatiques (jusqu'à 3 min).
+    function _prendrePrechargementGalerie() {
+        const pre = window.__arkylGaleriePrefetch;
+        window.__arkylGaleriePrefetch = null;   // servi une seule fois
+        return pre && Date.now() - pre.t < 5 * 60 * 1000 ? pre.p : null;
+    }
+
+    async function _premierePageGalerie(urlAPI, grille) {
+        const debut = Date.now();
+        const minuteur = setInterval(() => _messageAttenteGalerie(grille, Date.now() - debut), 1000);
+        let essai = 0;
+        try {
+            for (;;) {
+                try {
+                    const pre = essai === 0 ? _prendrePrechargementGalerie() : null;
+                    const resultat = pre ? await pre : await fetch(urlAPI.replace(/([?&]t=)\d+/, '$1' + Date.now())).then(r => {
+                        if (!r.ok) throw new Error('HTTP ' + r.status);
+                        return r.json();
+                    });
+                    if (resultat && resultat.success !== false) {
+                        _messageAttenteGalerie(grille, null);
+                        return resultat;
+                    }
+                    throw new Error((resultat && resultat.message) || 'réponse vide');
+                } catch (e) {
+                    essai++;
+                    console.warn(`⏳ Galerie : pas encore de réponse du serveur (essai ${essai})`, e && e.message);
+                    if (navigator.onLine === false) { _messageAttenteGalerie(grille, 'horsligne'); return null; }
+                    if (Date.now() - debut > 3 * 60 * 1000) { _messageAttenteGalerie(grille, 'echec'); return null; }
+                    await new Promise(r => setTimeout(r, Math.min(2000 * essai, 8000)));
+                }
+            }
+        } finally {
+            clearInterval(minuteur);
+        }
+    }
+
+    // ms : temps d'attente écoulé | null : terminé | 'echec' | 'horsligne'
+    function _messageAttenteGalerie(grille, ms) {
+        let el = document.getElementById('galerieAttente');
+        if (ms === null || (typeof ms === 'number' && ms < 4000)) { if (el) el.remove(); return; }
+        if (!grille || !grille.parentNode) return;
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'galerieAttente';
+            el.className = 'galerie-attente';
+            el.setAttribute('role', 'status');
+            grille.parentNode.insertBefore(el, grille);
+        }
+        const etape = typeof ms === 'string' ? ms : (ms < 12000 ? 'court' : 'long');
+        if (el.dataset.etape !== etape) {
+            el.dataset.etape = etape;
+            if (etape === 'court') {
+                el.innerHTML = '<div class="galerie-attente-titre">Chargement des œuvres…</div>'
+                    + '<div class="galerie-attente-barre"><span></span></div>';
+            } else if (etape === 'long') {
+                el.innerHTML = '<div class="galerie-attente-titre">La galerie se prépare…</div>'
+                    + '<div class="galerie-attente-texte">La première ouverture peut prendre jusqu\'à une minute. Merci de patienter, les œuvres arrivent.</div>'
+                    + '<div class="galerie-attente-barre"><span></span></div>';
+            } else if (etape === 'horsligne') {
+                grille.innerHTML = '';
+                el.innerHTML = '<div class="galerie-attente-titre">📡 Pas de connexion internet</div>'
+                    + '<div class="galerie-attente-texte">Les œuvres s\'afficheront dès le retour du réseau.</div>';
+            } else {
+                grille.innerHTML = '';
+                el.innerHTML = '<div class="galerie-attente-titre">La galerie ne répond pas pour le moment</div>'
+                    + '<div class="galerie-attente-texte">Vérifiez votre connexion, puis réessayez.</div>'
+                    + '<button type="button" class="galerie-attente-btn">Réessayer</button>';
+                el.querySelector('button').addEventListener('click', () => {
+                    el.remove();
+                    window._galerieEnCours = false;
+                    chargerLaVraieGalerie();
+                });
+            }
+        }
+        const barre = el.querySelector('.galerie-attente-barre span');
+        // Progression indicative : ~90 % au bout d'une minute, sans jamais atteindre 100 %
+        if (barre && typeof ms === 'number') barre.style.width = Math.min(95, 8 + 82 * (1 - Math.exp(-ms / 30000))) + '%';
     }
 
     function ajouterBoutonChargerPlus() {

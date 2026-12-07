@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v8';
+const CACHE_NAME = 'arkyl-v9';
 // Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',
@@ -6,12 +6,15 @@ const STATIC_ASSETS = [
   '/style.css',
   '/app.js',
   '/api-client.js',
+  '/pwa-install.js',
   '/manifest.json',
   '/favicon.ico',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png'
+  '/icons/apple-touch-icon.png',
+  '/images/arkyl-logo.png',
+  '/images/adinkra-fond.png'
 ];
 
 // Fichiers JS/HTML principaux → toujours Network First (jamais en cache)
@@ -21,6 +24,7 @@ const NETWORK_FIRST = [
   '/app.js',
   '/auth.js',
   '/api-client.js',
+  '/pwa-install.js',
   '/arkyl-favoris-panier-db.js'
 ];
 

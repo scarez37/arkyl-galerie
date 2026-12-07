@@ -30,8 +30,6 @@ window.ArkylInstall = (function () {
         if (b1) b1.style.display = show ? 'flex' : 'none';
         const b2 = document.getElementById('hamburgerInstallBtn');
         if (b2) b2.style.display = show ? '' : 'none';
-        const b3 = document.getElementById('introInstallBtn');
-        if (b3) b3.style.display = show ? 'flex' : 'none';
     }
 
     function guideSteps() {

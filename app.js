@@ -48,36 +48,171 @@ function safeUrl(value) {
                 .catch(err => console.warn('⚠️ Service Worker échoué:', err));
         }
 
-        // ======================== PWA INSTALL BUTTON ========================
+        // ======================== INSTALLER L'APPLICATION ========================
+        // Android (Chrome, Edge, Samsung…) : fenêtre d'installation du téléphone.
+        // iPhone, navigateurs de Facebook/Instagram/TikTok… (pas d'installation directe) : petit guide pas à pas.
+        // Les boutons « Installer » sont cachés quand ARKYL est déjà ouverte comme application.
         let deferredPrompt = null;
-        
-        window.addEventListener('beforeinstallprompt', (e) => {
-            e.preventDefault();
-            deferredPrompt = e;
-            const btn = document.getElementById('pwaInstallBtn');
-            if (btn) btn.style.display = 'flex';
-            console.log('📱 PWA: Bouton installation prêt');
-        });
+        window.ArkylInstall = (function () {
+            const ua = navigator.userAgent || '';
+            const isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            const isAndroid = /android/i.test(ua);
+            const isMobile = isIOS || isAndroid || /mobile/i.test(ua);
+            const inApp = /FBAN|FBAV|FB_IAB|FBIOS|Instagram|BytedanceWebview|musical_ly|Snapchat|Line\/|Twitter|LinkedInApp/i.test(ua);
+            let installed = false;
 
-        window.installPWA = function() {
-            if (!deferredPrompt) {
-                console.log('PWA: Non disponible');
-                return;
+            function isStandalone() {
+                return !!((window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches
+                    || window.matchMedia('(display-mode: fullscreen)').matches
+                    || window.matchMedia('(display-mode: minimal-ui)').matches)) || navigator.standalone === true);
             }
-            deferredPrompt.prompt();
-            deferredPrompt.userChoice.then(({ outcome }) => {
-                if (outcome === 'accepted') {
-                    console.log('✅ PWA installée');
-                }
-                deferredPrompt = null;
-            });
-        };
+            /** Le bouton est utile : installation directe possible, ou téléphone (on guide la personne). */
+            function canOffer() { return !installed && !isStandalone() && (!!deferredPrompt || isMobile); }
 
-        window.addEventListener('appinstalled', () => {
-            console.log('✅ PWA app installée avec succès!');
-            const btn = document.getElementById('pwaInstallBtn');
-            if (btn) btn.style.display = 'none';
-        });
+            function refresh() {
+                const show = canOffer();
+                const b1 = document.getElementById('pwaInstallBtn');
+                if (b1) b1.style.display = show ? 'flex' : 'none';
+                const b2 = document.getElementById('hamburgerInstallBtn');
+                if (b2) b2.style.display = show ? '' : 'none';
+                const b3 = document.getElementById('introInstallBtn');
+                if (b3) b3.style.display = show ? 'flex' : 'none';
+            }
+
+            function guideSteps() {
+                if (inApp) return {
+                    title: 'Ouvrez ARKYL dans votre navigateur',
+                    intro: 'Vous êtes dans le navigateur intégré d\'une application (Facebook, Instagram, TikTok…) : l\'installation n\'y est pas possible.',
+                    steps: [
+                        'Touchez <b>⋯</b> ou <b>⋮</b> (en haut ou en bas de l\'écran).',
+                        'Choisissez <b>« Ouvrir dans le navigateur »</b> (' + (isIOS ? 'Safari' : 'Chrome') + ').',
+                        'Dans le navigateur, touchez à nouveau <b>« Installer l\'app »</b>.'
+                    ],
+                    copy: true
+                };
+                if (isIOS) return {
+                    title: 'Installer ARKYL sur ' + (/ipad/i.test(ua) || !/iphone|ipod/i.test(ua) ? 'iPad' : 'iPhone'),
+                    intro: 'Trois gestes, et ARKYL s\'ouvre comme une vraie application, en plein écran.',
+                    steps: [
+                        'Touchez le bouton <b>Partager</b> <span aria-hidden="true">⬆️</span> (en bas de l\'écran dans Safari, dans la barre d\'adresse dans Chrome).',
+                        'Faites défiler et choisissez <b>« Sur l\'écran d\'accueil »</b> <span aria-hidden="true">➕</span>.',
+                        'Touchez <b>« Ajouter »</b> : l\'icône ARKYL apparaît sur votre écran d\'accueil.'
+                    ],
+                    note: 'Pour recevoir les notifications sur iPhone ou iPad, ouvrez ARKYL depuis cette icône (iOS 16.4 ou plus récent).'
+                };
+                return {
+                    title: 'Installer ARKYL',
+                    intro: isAndroid ? 'Votre navigateur n\'a pas encore proposé l\'installation directe. Vous pouvez le faire depuis son menu :'
+                                     : 'Votre navigateur peut installer ARKYL depuis son menu :',
+                    steps: [
+                        'Ouvrez le menu du navigateur : <b>⋮</b> (Chrome) ou <b>≡</b> (Samsung Internet).',
+                        'Choisissez <b>« Installer l\'application »</b> ou <b>« Ajouter à l\'écran d\'accueil »</b>.',
+                        'Confirmez : l\'icône ARKYL apparaît sur votre écran d\'accueil.'
+                    ],
+                    note: 'Si ARKYL est déjà installée, ouvrez-la simplement depuis son icône.'
+                };
+            }
+
+            function closeGuide() { const g = document.getElementById('arkylInstallGuide'); if (g) g.remove(); }
+
+            function showGuide() {
+                closeGuide();
+                const g = guideSteps();
+                const el = document.createElement('div');
+                el.id = 'arkylInstallGuide';
+                el.className = 'arkyl-install-guide';
+                el.setAttribute('role', 'dialog');
+                el.setAttribute('aria-modal', 'true');
+                el.innerHTML = '<div class="arkyl-install-card">'
+                    + '<img src="/icons/icon-192.png" alt="" class="arkyl-install-icon">'
+                    + '<h2>' + g.title + '</h2>'
+                    + '<p class="arkyl-install-intro">' + g.intro + '</p>'
+                    + '<ol>' + g.steps.map(t => '<li>' + t + '</li>').join('') + '</ol>'
+                    + (g.note ? '<p class="arkyl-install-note">' + g.note + '</p>' : '')
+                    + '<div class="arkyl-install-actions">'
+                    + (g.copy ? '<button type="button" data-copy class="arkyl-install-secondary">Copier le lien</button>' : '')
+                    + '<button type="button" data-close class="arkyl-install-primary">J\'ai compris</button>'
+                    + '</div></div>';
+                el.addEventListener('click', e => { if (e.target === el) closeGuide(); });
+                el.querySelector('[data-close]').onclick = closeGuide;
+                const copy = el.querySelector('[data-copy]');
+                if (copy) copy.onclick = async () => {
+                    try { await navigator.clipboard.writeText(location.origin + '/'); copy.textContent = '✓ Lien copié'; }
+                    catch (e) { copy.textContent = location.host; }
+                };
+                document.body.appendChild(el);
+            }
+
+            async function install() {
+                if (deferredPrompt) {
+                    const p = deferredPrompt;
+                    deferredPrompt = null;
+                    try {
+                        await p.prompt();
+                        const choice = await p.userChoice;
+                        if (choice && choice.outcome === 'accepted') {
+                            installed = true;
+                            if (typeof showToast === 'function') showToast('✅ ARKYL s\'installe sur votre écran d\'accueil');
+                        }
+                    } catch (e) {
+                        showGuide();
+                    }
+                    refresh();
+                    return;
+                }
+                showGuide();
+            }
+
+            window.addEventListener('beforeinstallprompt', (e) => {
+                e.preventDefault();          // on garde la proposition pour notre bouton « Installer l'app »
+                deferredPrompt = e;
+                refresh();
+            });
+            window.addEventListener('appinstalled', () => {
+                installed = true;
+                deferredPrompt = null;
+                closeGuide();
+                refresh();
+                if (typeof showToast === 'function') showToast('✅ ARKYL est installée : retrouvez-la sur votre écran d\'accueil');
+            });
+            if (window.matchMedia) {
+                const mq = window.matchMedia('(display-mode: standalone)');
+                if (mq.addEventListener) mq.addEventListener('change', refresh);
+            }
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh);
+            else refresh();
+
+            return { install, showGuide, closeGuide, refresh, isStandalone };
+        })();
+        window.installPWA = function () { return window.ArkylInstall.install(); };
+
+        // ======================== HORS CONNEXION ========================
+        // Sans réseau, l'appli s'ouvre quand même (pages gardées par le service worker) ; un bandeau l'explique
+        // et la galerie se recharge toute seule quand la connexion revient.
+        (function () {
+            function render() {
+                let el = document.getElementById('arkylOfflineBar');
+                if (navigator.onLine !== false) { if (el) el.remove(); return; }
+                if (el) return;
+                el = document.createElement('div');
+                el.id = 'arkylOfflineBar';
+                el.className = 'arkyl-offline-bar';
+                el.setAttribute('role', 'status');
+                el.textContent = '📡 Pas de connexion internet. Les œuvres s\'afficheront dès le retour du réseau.';
+                document.body.appendChild(el);
+            }
+            window.addEventListener('offline', render);
+            window.addEventListener('online', () => {
+                render();
+                if (typeof showToast === 'function') showToast('✅ Connexion rétablie');
+                if (!(window.toutesLesOeuvres && window.toutesLesOeuvres.length) && typeof chargerLaVraieGalerie === 'function') {
+                    window._galerieEnCours = false;
+                    chargerLaVraieGalerie();
+                }
+            });
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
+            else render();
+        })();
 
         // ======================== NOTIFICATIONS SUR LE TÉLÉPHONE (Web Push) ========================
         // Une fois activées sur un appareil, l'artiste, le client et l'admin y reçoivent les étapes des
@@ -214,7 +349,7 @@ function safeUrl(value) {
                 const el = document.createElement('div');
                 el.id = 'arkylPushBanner';
                 el.setAttribute('role', 'dialog');
-                el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:9998;max-width:520px;margin:0 auto;background:#241c17;color:#fff;border:1px solid rgba(212,175,55,0.5);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,0.35);font-size:14px;line-height:1.5;';
+                el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:9998;max-width:520px;margin:0 auto;background:#241c17;color:#fff;border:1px solid rgba(212,175,55,0.5);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,0.35);font-size:14px;line-height:1.5;';
                 el.innerHTML = '<div style="font-weight:700;margin-bottom:6px;">🔔 Notifications sur ce téléphone</div>'
                     + '<div style="opacity:0.88;">' + escapeHtml(msg) + '</div>'
                     + '<div style="display:flex;gap:10px;margin-top:12px;justify-content:flex-end;">'
@@ -269,6 +404,13 @@ function safeUrl(value) {
             const ouvrir = params.get('ouvrir');
             if (!ouvrir) return;
             try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* ignoré */ }
+            // Venu d'une notification ou d'un raccourci de l'icône : on passe l'écran d'accueil animé
+            if (['oeuvre', 'artistes', 'bolia', 'commandes'].indexOf(ouvrir) !== -1) {
+                const intro = document.getElementById('intro-page');
+                const main = document.getElementById('main-content');
+                if (intro) intro.style.display = 'none';
+                if (main) main.classList.add('visible');
+            }
             // Nouvelle œuvre / publication d'un artiste suivi, Galerie BOLIA
             if (ouvrir === 'oeuvre' || ouvrir === 'artistes' || ouvrir === 'bolia') {
                 const id = parseInt(params.get('id') || '0', 10);
@@ -1172,36 +1314,35 @@ function safeUrl(value) {
             return JSON.parse(jsonPayload);
         }
         
-        // Afficher erreur si Google Sign-In n'est pas disponible
+        // Connexion Google indisponible (réseau faible ou coupé, bloqueur…) : message simple pour la personne,
+        // avec « Réessayer » — et nouvel essai automatique au retour du réseau.
         function showGoogleSignInError() {
             const loginBtn = document.getElementById('googleLoginBtn');
-            if (loginBtn) {
-                loginBtn.innerHTML = `
-                    <div style="padding: 20px; background: rgba(255,71,87,0.1); border: 2px solid #ff4757; border-radius: 12px; text-align: left; max-width: 500px;">
-                        <p style="margin: 0 0 10px 0; color: #ff4757; font-weight: 700; font-size: 16px;">⚠️ Google Sign-In non disponible</p>
-                        <p style="margin: 5px 0; font-size: 13px; color: #444; line-height: 1.5;">
-                            <strong>Cause possible :</strong>
-                        </p>
-                        <ul style="margin: 5px 0; padding-left: 20px; font-size: 12px; color: #666; line-height: 1.6;">
-                            <li>Vous ouvrez le fichier en double-cliquant dessus (file://)</li>
-                            <li>Vous devez utiliser un serveur HTTP local</li>
-                            <li>Pas de connexion Internet</li>
-                        </ul>
-                        <p style="margin: 10px 0 5px 0; font-size: 13px; color: #444;">
-                            <strong>✅ Solution :</strong>
-                        </p>
-                        <pre style="background: #2d2d2d; color: #0f0; padding: 10px; border-radius: 6px; font-size: 12px; overflow-x: auto; margin: 5px 0;">python3 -m http.server 8000</pre>
-                        <p style="margin: 5px 0 0 0; font-size: 11px; color: #666;">
-                            Puis ouvrez: <strong>http://localhost:8000/index_unified_google_auth_CONFIGURE.html</strong>
-                        </p>
-                        <p style="margin: 10px 0 0 0; font-size: 11px; color: #888;">
-                            Appuyez sur F12 → Console pour voir plus de détails
-                        </p>
-                    </div>
-                `;
-                loginBtn.style.display = 'block';
-            }
+            if (!loginBtn) return;
+            loginBtn.innerHTML = `
+                <div class="arkyl-google-unavailable" style="box-sizing:border-box;max-width:210px;white-space:normal;text-align:left;padding:12px 14px;background:rgba(36,28,23,0.92);border:1px solid rgba(212,175,55,0.45);border-radius:12px;color:#fff;font-size:13px;line-height:1.45;">
+                    <div style="font-weight:700;margin-bottom:4px;">Connexion Google momentanément indisponible</div>
+                    <div style="opacity:0.85;">Vérifiez votre connexion internet, puis réessayez.</div>
+                    <button type="button" onclick="retryGoogleSignIn()" style="margin-top:10px;background:#c46a4b;color:#fff;border:none;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;">Réessayer</button>
+                </div>`;
+            loginBtn.style.display = 'block';
         }
+
+        function retryGoogleSignIn() {
+            const loginBtn = document.getElementById('googleLoginBtn');
+            const ready = () => typeof google !== 'undefined' && google.accounts && google.accounts.id;
+            const start = () => { if (loginBtn) loginBtn.innerHTML = ''; window._googleSignInInitialized = false; initializeGoogleSignIn(); };
+            if (ready()) { start(); return; }
+            const s = document.createElement('script');
+            s.src = 'https://accounts.google.com/gsi/client';
+            s.async = true;
+            s.onload = () => (ready() ? start() : showGoogleSignInError());
+            s.onerror = () => { s.remove(); showGoogleSignInError(); };
+            document.head.appendChild(s);
+        }
+        window.addEventListener('online', () => {
+            if (document.querySelector('.arkyl-google-unavailable')) retryGoogleSignIn();
+        });
         
 
         // Gestion de l'Espace Artiste (bouton 🎨)
@@ -5767,7 +5908,7 @@ function safeUrl(value) {
 
                 // Nettoyer l'URL sans recharger la page
                 const cleanUrl = window.location.pathname;
-                window.history.replaceState({}, document.title, cleanUrl);
+                window.history.replaceState(window.history.state, document.title, cleanUrl);
 
                 // ✅ FIX PERF : affichage immédiat — 0ms de délai artificiel
                 _hideStripeLoadingOverlay();
@@ -11604,13 +11745,72 @@ function safeUrl(value) {
         if (typeof window._currentHistoryIndex === 'undefined') window._currentHistoryIndex = -1;
         var currentHistoryIndex = window._currentHistoryIndex;
 
+        // Chaque page de l'appli est aussi une étape de l'historique du navigateur : le bouton « retour »
+        // du téléphone (Android) revient à la page précédente — avant, il fermait l'application.
         function updateNavigationHistory(page) {
+            if (navigationHistory[currentHistoryIndex] === page) { updateBackButton(); return; }   // déjà sur cette page
             // Remove any forward history when navigating to a new page
             navigationHistory.splice(currentHistoryIndex + 1);
             navigationHistory.push(page);
             currentHistoryIndex = navigationHistory.length - 1;
+            try {
+                if (currentHistoryIndex === 0) {
+                    // Étape « garde » avant la première page : un retour avec une fenêtre ouverte la ferme d'abord
+                    history.replaceState({ arkylIdx: -1 }, '');
+                    history.pushState({ arkylIdx: 0 }, '');
+                } else {
+                    history.pushState({ arkylIdx: currentHistoryIndex }, '');
+                }
+            } catch (e) { /* navigation privée très restreinte : ignoré */ }
             updateBackButton();
         }
+
+        /** Ferme la fenêtre ouverte au premier plan (menu, visionneuse, fiche…). Renvoie true si une fenêtre a été fermée. */
+        function _arkylCloseTopOverlay() {
+            const $ = id => document.getElementById(id);
+            const shown = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none';
+            const tryClose = (cond, fn) => { if (!cond) return false; try { fn(); } catch (e) { /* ignoré */ } return true; };
+            if (tryClose($('arkylInstallGuide'), () => window.ArkylInstall.closeGuide())) return true;
+            if (tryClose(shown($('boliaAdminModal')), () => boliaCloseAdmin())) return true;
+            if (tryClose(shown($('boliaLightbox')), () => boliaCloseLightbox())) return true;
+            if (tryClose($('arkylNewsLightbox'), () => closeNewsLightbox())) return true;
+            if (tryClose(shown($('imageLightboxOverlay')), () => closeImageLightbox())) return true;
+            if (tryClose(shown($('contactModal')), () => closeContactModal())) return true;
+            const modal = document.querySelector('.modal.show, .notification-modal.show, .artist-edit-modal.show');
+            if (modal) {
+                const closers = {
+                    artistRegModal: 'closeArtistRegistration', artworkModal: 'closeArtworkModal', artistModal: 'closeArtistModal',
+                    newsModal: 'closeNewsModal', notificationModal: 'closeNotificationModal', artistEditModal: 'closeArtistEditModal'
+                };
+                const fn = closers[modal.id];
+                if (fn && typeof window[fn] === 'function') { try { window[fn](); } catch (e) { modal.classList.remove('show'); } }
+                else modal.classList.remove('show');
+                return true;
+            }
+            const notif = $('notificationsPanel');
+            if (tryClose(notif && notif.classList.contains('show'), () => notif.classList.remove('show'))) return true;
+            const burger = $('hamburgerDropdown');
+            if (tryClose(burger && burger.classList.contains('open'), () => closeHamburgerMenu())) return true;
+            return false;
+        }
+
+        window.addEventListener('popstate', function (e) {
+            const st = e.state;
+            if (!st || typeof st.arkylIdx !== 'number') return;      // pas une étape de l'appli
+            // 1) Une fenêtre est ouverte : le retour la ferme et on reste sur la page
+            if (_arkylCloseTopOverlay()) {
+                try { history.pushState({ arkylIdx: Math.max(0, currentHistoryIndex) }, ''); } catch (err) { /* ignoré */ }
+                return;
+            }
+            // 2) Retour depuis la première page : on laisse le téléphone quitter l'application
+            if (st.arkylIdx < 0) { history.back(); return; }
+            // 3) Page précédente (ou suivante)
+            const idx = Math.min(st.arkylIdx, navigationHistory.length - 1);
+            if (idx === currentHistoryIndex || idx < 0) return;
+            currentHistoryIndex = idx;
+            navigateToWithoutHistory(navigationHistory[idx]);
+            updateBackButton();
+        });
 
         function updateBackButton() {
             const backButton = document.getElementById('backButton');
@@ -11623,6 +11823,8 @@ function safeUrl(value) {
 
         function goBack() {
             if (currentHistoryIndex > 0) {
+                // Même chemin que le bouton « retour » du téléphone (l'historique reste cohérent)
+                if (history.state && history.state.arkylIdx === currentHistoryIndex) { history.back(); return; }
                 currentHistoryIndex--;
                 const previousPage = navigationHistory[currentHistoryIndex];
                 navigateToWithoutHistory(previousPage);

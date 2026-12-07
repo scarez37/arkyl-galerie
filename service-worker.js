@@ -1,11 +1,17 @@
-const CACHE_NAME = 'arkyl-v6';
+const CACHE_NAME = 'arkyl-v7';
+// Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/style.css',
+  '/app.js',
+  '/api-client.js',
+  '/manifest.json',
   '/favicon.ico',
   '/icons/icon-192.png',
-  '/icons/icon-512.png'
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png'
 ];
 
 // Fichiers JS/HTML principaux → toujours Network First (jamais en cache)
@@ -23,7 +29,7 @@ self.addEventListener('install', event => {
   console.log('[ARKYL SW] 🔧 Installation en cours...');
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
-      console.log('[ARKYL SW] ✅ Cache v3 ouvert — assets statiques uniquement');
+      console.log('[ARKYL SW] ✅ Cache ' + CACHE_NAME + ' ouvert');
       return cache.addAll(STATIC_ASSETS).catch(err => {
         console.error('[ARKYL SW] ❌ Erreur cache addAll:', err);
         // Ne pas échouer l'installation pour quelques assets manquants
@@ -54,10 +60,13 @@ self.addEventListener('activate', event => {
 
 // Stratégie fetch
 self.addEventListener('fetch', event => {
+  // Envois de formulaires, paiements… : jamais interceptés
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
   // 1. Appels API PHP → toujours réseau, jamais de cache
-  if (url.pathname.startsWith('/api') || url.pathname.includes('.php') ||
+  //    (/api_… seulement : /api-client.js est un fichier de l'appli, gardé pour l'ouverture hors ligne)
+  if (url.pathname.startsWith('/api_') || url.pathname.includes('.php') ||
       url.hostname.includes('onrender.com') || url.hostname.includes('countriesnow')) {
     event.respondWith(fetch(event.request));
     return;
@@ -75,8 +84,9 @@ self.addEventListener('fetch', event => {
         }
         return response;
       }).catch(() => {
-        // Hors ligne : retourner version cachée si dispo
-        return caches.match(event.request);
+        // Hors ligne : version gardée (sans tenir compte de ?ouvrir=… venu d'une notification)
+        return caches.match(event.request, { ignoreSearch: true }).then(r =>
+          r || (event.request.mode === 'navigate' ? caches.match('/index.html') : undefined));
       })
     );
     return;

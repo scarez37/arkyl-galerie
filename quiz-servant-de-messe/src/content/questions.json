@@ -1,0 +1,2871 @@
+{
+  "version": 1,
+  "categories": [
+    {
+      "slug": "liturgie-messe",
+      "name": "Liturgie et déroulement de la messe",
+      "icon": "calice",
+      "sort_order": 1,
+      "description": "Les parties de la messe, leur ordre et leur sens : de l’entrée à l’envoi."
+    },
+    {
+      "slug": "objets-liturgiques",
+      "name": "Objets liturgiques",
+      "icon": "encensoir",
+      "sort_order": 2,
+      "description": "Calice, patène, ciboire, encensoir, burettes… : connaître leur nom et leur usage."
+    },
+    {
+      "slug": "vetements-liturgiques",
+      "name": "Vêtements liturgiques",
+      "icon": "aube",
+      "sort_order": 3,
+      "description": "Aube, étole, chasuble, couleurs liturgiques et tenue du servant."
+    },
+    {
+      "slug": "bible-evangile",
+      "name": "Bible et Évangile",
+      "icon": "bible",
+      "sort_order": 4,
+      "description": "Livres de la Bible, évangélistes, grands récits et lectures de la messe."
+    },
+    {
+      "slug": "annee-liturgique",
+      "name": "Année liturgique",
+      "icon": "cierge",
+      "sort_order": 5,
+      "description": "Avent, Noël, Carême, Pâques, Temps ordinaire : le rythme de la foi tout au long de l’année."
+    },
+    {
+      "slug": "gestes-attitudes",
+      "name": "Gestes et attitudes liturgiques",
+      "icon": "mains",
+      "sort_order": 6,
+      "description": "Se signer, s’incliner, se tenir debout, s’agenouiller : le corps qui prie."
+    },
+    {
+      "slug": "role-servant",
+      "name": "Rôle et responsabilités du servant de messe",
+      "icon": "cloche",
+      "sort_order": 7,
+      "description": "Service de l’autel, préparation, comportement et mises en situation."
+    },
+    {
+      "slug": "culture-catholique",
+      "name": "Culture catholique générale",
+      "icon": "croix",
+      "sort_order": 8,
+      "description": "Sacrements, vertus, saints, histoire de l’Église et repères en Côte d’Ivoire."
+    }
+  ],
+  "questions": [
+    {
+      "id": "LIT-01",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quelles sont les quatre grandes parties de la messe ?",
+      "options": [
+        {
+          "label": "Introduction, sermon, quête, bénédiction, et annonces de la paroisse",
+          "correct": false
+        },
+        {
+          "label": "Rites d’ouverture, Liturgie de la Parole, Liturgie eucharistique, Rites de conclusion",
+          "correct": true
+        },
+        {
+          "label": "Chants d’entrée, lectures, prière des fidèles et communion des fidèles",
+          "correct": false
+        },
+        {
+          "label": "Entrée solennelle, Évangile, offrande, communion et chant d’envoi",
+          "correct": false
+        }
+      ],
+      "explanation": "La messe comprend deux grandes parties — la Liturgie de la Parole et la Liturgie eucharistique — encadrées par les rites d’ouverture (qui nous rassemblent) et les rites de conclusion (qui nous envoient).",
+      "reference": null,
+      "validation_note": "Source d’appui probable : Présentation générale du Missel romain (PGMR), chapitre sur la structure de la messe ; numéro à compléter.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-02",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "À quel moment de la messe le pain et le vin deviennent-ils le Corps et le Sang du Christ ?",
+      "options": [
+        {
+          "label": "Pendant la prière eucharistique (consécration)",
+          "correct": true
+        },
+        {
+          "label": "Pendant l’homélie, quand le prêtre explique l’Évangile",
+          "correct": false
+        },
+        {
+          "label": "Pendant la procession d’entrée, quand l’assemblée chante",
+          "correct": false
+        },
+        {
+          "label": "Pendant la prière universelle, quand les fidèles prient",
+          "correct": false
+        }
+      ],
+      "explanation": "Au cours de la prière eucharistique, par la puissance de l’Esprit Saint et les paroles du Christ prononcées par le prêtre, le pain et le vin deviennent le Corps et le Sang du Christ.",
+      "reference": "Catéchisme de l’Église catholique (CEC), n° 1375",
+      "validation_note": "Numéro CEC cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-03",
+      "category": "liturgie-messe",
+      "type": "true_false",
+      "difficulty": "debutant",
+      "statement": "Le Credo (profession de foi) est dit à toutes les messes, y compris en semaine.",
+      "answer": false,
+      "explanation": "Le Credo est prévu les dimanches et les solennités. Il n’est pas dit aux messes ordinaires de semaine.",
+      "reference": null,
+      "validation_note": "Source d’appui probable : PGMR, partie sur la Liturgie de la Parole ; numéro à compléter.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-04",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Dans quel ordre se déroule la Liturgie de la Parole un dimanche ?",
+      "options": [
+        {
+          "label": "Évangile, première lecture, psaume, homélie, Credo, prière universelle, puis deuxième lecture à la fin de la liturgie de la Parole",
+          "correct": false
+        },
+        {
+          "label": "Psaume, première lecture, Évangile, deuxième lecture, prière universelle, puis homélie après la prière des fidèles",
+          "correct": false
+        },
+        {
+          "label": "Première lecture, psaume, deuxième lecture, Alléluia, Évangile, homélie, Credo, prière universelle",
+          "correct": true
+        },
+        {
+          "label": "Homélie, lectures, Évangile, Credo, psaume et prière universelle, dans cet ordre, sans acclamation avant l’Évangile",
+          "correct": false
+        }
+      ],
+      "explanation": "Le dimanche : première lecture, psaume responsorial, deuxième lecture, acclamation de l’Évangile (Alléluia), Évangile, homélie, Credo, puis prière universelle. L’Évangile est toujours le sommet de la Parole proclamée.",
+      "reference": null,
+      "validation_note": "À confirmer avec l’Ordo de la messe et la PGMR.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-05",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quelle invocation accompagne la fraction du pain, juste avant la communion ?",
+      "options": [
+        {
+          "label": "Gloire à Dieu (Gloria)",
+          "correct": false
+        },
+        {
+          "label": "Agneau de Dieu (Agnus Dei)",
+          "correct": true
+        },
+        {
+          "label": "Saint, Saint, Saint (Sanctus)",
+          "correct": false
+        },
+        {
+          "label": "Notre Père",
+          "correct": false
+        }
+      ],
+      "explanation": "Pendant que le prêtre rompt le pain consacré, on chante ou on dit l’« Agneau de Dieu », invocation reprise de la parole de Jean-Baptiste sur Jésus.",
+      "reference": "Jn 1,29",
+      "validation_note": "Origine biblique de l’invocation. Place dans la messe : à confirmer dans la PGMR (numéro à compléter).",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-06",
+      "category": "liturgie-messe",
+      "type": "multiple",
+      "difficulty": "intermediaire",
+      "statement": "Quels éléments appartiennent aux rites d’ouverture de la messe ?",
+      "options": [
+        {
+          "label": "Le chant d’entrée et la procession",
+          "correct": true
+        },
+        {
+          "label": "L’acte pénitentiel",
+          "correct": true
+        },
+        {
+          "label": "La prière d’ouverture (collecte)",
+          "correct": true
+        },
+        {
+          "label": "La prière sur les offrandes",
+          "correct": false
+        },
+        {
+          "label": "La prière universelle",
+          "correct": false
+        }
+      ],
+      "explanation": "Les rites d’ouverture comprennent l’entrée, la salutation, l’acte pénitentiel (avec le Kyrie), le Gloria certains jours, et la prière d’ouverture (collecte). La prière sur les offrandes appartient à la liturgie eucharistique ; la prière universelle conclut la liturgie de la Parole.",
+      "reference": null,
+      "validation_note": "À confirmer avec l’Ordo de la messe.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-07",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Pendant quels temps liturgiques le Gloria n’est-il pas dit aux messes du dimanche ?",
+      "options": [
+        {
+          "label": "Noël et Pâques",
+          "correct": false
+        },
+        {
+          "label": "Le Temps ordinaire",
+          "correct": false
+        },
+        {
+          "label": "Seulement pendant le Carême",
+          "correct": false
+        },
+        {
+          "label": "L’Avent et le Carême",
+          "correct": true
+        }
+      ],
+      "explanation": "Le Gloria est dit les dimanches hors Avent et Carême, ainsi qu’aux solennités et aux fêtes. Aux dimanches de l’Avent et du Carême, on passe directement de l’acte pénitentiel à la prière d’ouverture.",
+      "reference": null,
+      "validation_note": "Source d’appui probable : PGMR, partie sur les rites d’ouverture ; numéro à compléter.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-08",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Où se place la prière universelle (prière des fidèles) ?",
+      "options": [
+        {
+          "label": "Juste avant la communion, après le Notre Père et le geste de paix",
+          "correct": false
+        },
+        {
+          "label": "Au début de la messe, juste après le signe de croix et la salutation",
+          "correct": false
+        },
+        {
+          "label": "À la fin de la Liturgie de la Parole, après le Credo (ou après l’homélie s’il n’y a pas de Credo)",
+          "correct": true
+        },
+        {
+          "label": "À la toute fin de la messe, après la bénédiction et avant l’envoi",
+          "correct": false
+        }
+      ],
+      "explanation": "La prière universelle conclut la Liturgie de la Parole : l’assemblée, nourrie par la Parole de Dieu, prie pour l’Église, le monde, les personnes en difficulté et la communauté locale.",
+      "reference": null,
+      "validation_note": "À confirmer dans la PGMR (numéro à compléter).",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-09",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quelle acclamation de toute l’assemblée conclut la préface ?",
+      "options": [
+        {
+          "label": "Gloire à Dieu (Gloria)",
+          "correct": false
+        },
+        {
+          "label": "Saint, Saint, Saint (Sanctus)",
+          "correct": true
+        },
+        {
+          "label": "Agneau de Dieu",
+          "correct": false
+        },
+        {
+          "label": "Alléluia",
+          "correct": false
+        }
+      ],
+      "explanation": "La préface est suivie du « Saint, Saint, Saint le Seigneur » : l’assemblée s’unit au chant des anges. Commence alors le cœur de la prière eucharistique.",
+      "reference": null,
+      "validation_note": "À confirmer dans la PGMR (numéro à compléter).",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-10",
+      "category": "liturgie-messe",
+      "type": "true_false",
+      "difficulty": "avance",
+      "statement": "La Liturgie de la Parole et la Liturgie eucharistique sont deux célébrations indépendantes que l’on pourrait séparer.",
+      "answer": false,
+      "explanation": "Elles sont si étroitement liées qu’elles ne forment qu’un seul acte de culte : la table de la Parole et la table du Corps du Christ.",
+      "reference": null,
+      "validation_note": "Source d’appui probable : PGMR, n° 28 (non vérifié) ; Constitution Sacrosanctum Concilium, n° 56 (non vérifié).",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-11",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "C’est le 2ᵉ dimanche de Carême. Respo KESSE CHRIST prépare la messe avec Père FRANCK HERMAN SOKO. La chorale souhaite chanter le « Gloire à Dieu » après le Kyrie. Que doit faire Respo KESSE CHRIST ?",
+      "options": [
+        {
+          "label": "Laisser la chorale chanter le Gloria, pour ne pas la décourager alors qu’elle a répété ce chant toute la semaine avec beaucoup d’enthousiasme",
+          "correct": false
+        },
+        {
+          "label": "Faire signe à la chorale de s’arrêter en plein milieu du chant, devant toute l’assemblée, dès qu’il commence, pour corriger l’erreur tout de suite",
+          "correct": false
+        },
+        {
+          "label": "Supprimer aussi le Kyrie, car le Carême supprime tous les chants qui suivent immédiatement l’entrée et prépare au silence",
+          "correct": false
+        },
+        {
+          "label": "Rappeler, avec le Père et avant la messe, que le Gloria est omis aux dimanches de Carême, et demander à la chorale de passer directement à la prière d’ouverture",
+          "correct": true
+        }
+      ],
+      "explanation": "Aux dimanches de Carême (comme de l’Avent), le Gloria n’est pas dit. La bonne manière d’agir est de préparer la messe en amont, en lien avec le prêtre qui préside, plutôt que d’interrompre la célébration. Le Kyrie, lui, est conservé.",
+      "reference": null,
+      "validation_note": "Situation pastorale : la règle sur le Gloria est universelle, la manière d’en parler à la chorale relève de la bonne pratique. À valider par le curé.",
+      "local_adaptation": false
+    },
+    {
+      "id": "LIT-12",
+      "category": "liturgie-messe",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Un mercredi ordinaire du Temps ordinaire (ni solennité, ni fête), Père ARNAUD TRAORÉ célèbre la messe, servi par MASCO DADJI et YAO MIENSAH. Qu’est-ce qui est normalement prévu ?",
+      "options": [
+        {
+          "label": "Deux lectures avant l’Évangile, avec le Gloria et le Credo, comme aux messes du dimanche",
+          "correct": false
+        },
+        {
+          "label": "Une seule lecture, mais avec le Gloria et le Credo, comme à une fête de l’année",
+          "correct": false
+        },
+        {
+          "label": "Une seule lecture avant l’Évangile (avec le psaume), sans Gloria ni Credo",
+          "correct": true
+        },
+        {
+          "label": "Aucune lecture : seulement l’Évangile, lu directement après la prière d’ouverture",
+          "correct": false
+        }
+      ],
+      "explanation": "En semaine, le lectionnaire prévoit une seule lecture, suivie du psaume, puis de l’Évangile. Le Gloria est réservé aux dimanches (hors Avent et Carême), aux solennités et aux fêtes ; le Credo, aux dimanches et aux solennités.",
+      "reference": null,
+      "validation_note": "À confirmer avec le Lectionnaire et la PGMR (numéros à compléter). Vérifier aussi les éventuelles consignes diocésaines.",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-01",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Comment appelle-t-on le vase sacré qui contient le vin devenu le Sang du Christ ?",
+      "options": [
+        {
+          "label": "Le ciboire",
+          "correct": false
+        },
+        {
+          "label": "Le calice",
+          "correct": true
+        },
+        {
+          "label": "La patène",
+          "correct": false
+        },
+        {
+          "label": "La burette",
+          "correct": false
+        }
+      ],
+      "explanation": "Le calice est le vase sacré, souvent en métal précieux, qui reçoit le vin de la messe puis le Sang du Christ après la consécration.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-02",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quel objet sert à faire brûler l’encens ?",
+      "options": [
+        {
+          "label": "L’encensoir (thuribule)",
+          "correct": true
+        },
+        {
+          "label": "Le goupillon (aspersoir)",
+          "correct": false
+        },
+        {
+          "label": "La custode (boîte à hosties)",
+          "correct": false
+        },
+        {
+          "label": "Le lutrin (support de livre)",
+          "correct": false
+        }
+      ],
+      "explanation": "L’encensoir est un récipient suspendu à des chaînes, dans lequel on place de la braise sur laquelle on dépose l’encens. La fumée parfumée est un signe de prière et d’honneur rendu à Dieu.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-03",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Comment appelle-t-on le livre qui contient les lectures bibliques proclamées à la messe ?",
+      "options": [
+        {
+          "label": "Le missel",
+          "correct": false
+        },
+        {
+          "label": "Le bréviaire",
+          "correct": false
+        },
+        {
+          "label": "Le rituel",
+          "correct": false
+        },
+        {
+          "label": "Le lectionnaire",
+          "correct": true
+        }
+      ],
+      "explanation": "Le lectionnaire rassemble les textes bibliques lus à la messe, répartis selon les jours et les temps de l’année liturgique.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-04",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quel livre contient les prières et les rites que le prêtre prononce à la messe ?",
+      "options": [
+        {
+          "label": "Le lectionnaire",
+          "correct": false
+        },
+        {
+          "label": "La Bible de poche",
+          "correct": false
+        },
+        {
+          "label": "Le missel romain",
+          "correct": true
+        },
+        {
+          "label": "Le catéchisme",
+          "correct": false
+        }
+      ],
+      "explanation": "Le missel romain contient les textes des prières du prêtre (collecte, prières sur les offrandes, prières eucharistiques…) et les indications pour célébrer la messe.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-05",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "À quoi servent les burettes à l’autel ?",
+      "options": [
+        {
+          "label": "À brûler l’encens",
+          "correct": false
+        },
+        {
+          "label": "À contenir le vin et l’eau de la messe",
+          "correct": true
+        },
+        {
+          "label": "À conserver les hosties consacrées",
+          "correct": false
+        },
+        {
+          "label": "À porter les cierges",
+          "correct": false
+        }
+      ],
+      "explanation": "Les deux burettes contiennent l’une le vin, l’autre l’eau. Le prêtre verse le vin dans le calice et y ajoute une goutte d’eau.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-06",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Comment s’appelle le petit plat sur lequel on pose le pain destiné à être consacré ?",
+      "options": [
+        {
+          "label": "La patène",
+          "correct": true
+        },
+        {
+          "label": "Le ciboire",
+          "correct": false
+        },
+        {
+          "label": "Le lavabo",
+          "correct": false
+        },
+        {
+          "label": "La custode",
+          "correct": false
+        }
+      ],
+      "explanation": "La patène est un plat, généralement doré, qui reçoit le pain offert puis consacré. Elle est posée sur le calice ou à côté, selon le moment de la messe.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-07",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quel vase sacré contient les hosties consacrées destinées à la communion des fidèles et à la réserve du tabernacle ?",
+      "options": [
+        {
+          "label": "Le calice",
+          "correct": false
+        },
+        {
+          "label": "L’ostensoir",
+          "correct": false
+        },
+        {
+          "label": "La burette",
+          "correct": false
+        },
+        {
+          "label": "Le ciboire",
+          "correct": true
+        }
+      ],
+      "explanation": "Le ciboire est un vase avec couvercle contenant les hosties consacrées. Les hosties qui restent après la communion y sont reportées au tabernacle.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-08",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Comment appelle-t-on l’objet qui sert à exposer le Saint-Sacrement à l’adoration des fidèles ?",
+      "options": [
+        {
+          "label": "La custode",
+          "correct": false
+        },
+        {
+          "label": "Le ciboire",
+          "correct": false
+        },
+        {
+          "label": "L’ostensoir",
+          "correct": true
+        },
+        {
+          "label": "La patène",
+          "correct": false
+        }
+      ],
+      "explanation": "L’ostensoir (ou monstrance) présente l’hostie consacrée à l’adoration. Il est souvent orné de rayons. La custode, elle, est une petite boîte pour porter la communion aux malades.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-09",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quel linge sert principalement à essuyer le calice après la communion ?",
+      "options": [
+        {
+          "label": "Le corporal",
+          "correct": false
+        },
+        {
+          "label": "Le purificatoire",
+          "correct": true
+        },
+        {
+          "label": "Le manuterge",
+          "correct": false
+        },
+        {
+          "label": "La pale",
+          "correct": false
+        }
+      ],
+      "explanation": "Le purificatoire essuie le calice. Le corporal est le linge carré déplié au centre de l’autel ; le manuterge sert à essuyer les mains du prêtre au lavabo ; la pale est un carré rigide qui couvre le calice.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-10",
+      "category": "objets-liturgiques",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Parmi ces objets, lesquels sont utilisés pour le lavabo (lavement des mains du prêtre) ?",
+      "options": [
+        {
+          "label": "Une burette ou aiguière d’eau",
+          "correct": true
+        },
+        {
+          "label": "Un bassin (ou plat)",
+          "correct": true
+        },
+        {
+          "label": "Un linge (le manuterge)",
+          "correct": true
+        },
+        {
+          "label": "Un encensoir",
+          "correct": false
+        },
+        {
+          "label": "Une patène",
+          "correct": false
+        }
+      ],
+      "explanation": "Pour le lavabo, le servant présente l’eau (burette ou aiguière) au-dessus d’un bassin et tend le manuterge pour essuyer les mains du prêtre.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "OBJ-11",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "La messe est terminée. Il reste quelques fragments dans le ciboire et sur la patène. PAPA YOBOUET, qui aide à la sacristie, propose de rincer les vases pour gagner du temps, et GOH LOÏC se demande s’il peut le faire. Que rappelle Respo OGOU VIANNEY ?",
+      "options": [
+        {
+          "label": "Tout servant formé peut purifier les vases sacrés dès la fin de la messe, s’il est volontaire, soigneux et qu’il connaît bien les gestes",
+          "correct": false
+        },
+        {
+          "label": "N’importe quel adulte pratiquant peut le faire, à condition de se laver soigneusement les mains avant et de rester respectueux",
+          "correct": false
+        },
+        {
+          "label": "On laisse les vases tels quels sur l’autel jusqu’à la prochaine messe, pour ne pas les manipuler hors de la présence du prêtre",
+          "correct": false
+        },
+        {
+          "label": "Seuls le prêtre, le diacre ou l’acolyte institué purifient les vases sacrés ; les servants les déposent à la crédence sans les nettoyer",
+          "correct": true
+        }
+      ],
+      "explanation": "Les vases qui ont contenu les espèces consacrées sont purifiés par le prêtre, le diacre ou l’acolyte institué, à l’autel ou à la crédence, pendant ou après la messe. Même de bonne volonté, une autre personne ne le fait pas de sa propre initiative : c’est une marque de respect envers le Saint-Sacrement.",
+      "reference": "Présentation générale du Missel romain, n° 279",
+      "validation_note": "N° 279 repéré par recherche en ligne ; à confirmer sur le texte officiel. Vérifier d’éventuelles dispositions particulières de la Côte d’Ivoire.",
+      "local_adaptation": true
+    },
+    {
+      "id": "OBJ-12",
+      "category": "objets-liturgiques",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Avant la messe du soir, Respo DJAMA CHRIST remarque que la lampe près du tabernacle est éteinte. OGOU SWAGGY pense qu’on peut attendre la fin de la messe. Quelle réponse est juste ?",
+      "options": [
+        {
+          "label": "Elle n’a qu’un rôle décoratif : on peut la laisser éteinte pour économiser l’huile ou l’électricité, puisque l’église est vide hors des messes",
+          "correct": false
+        },
+        {
+          "label": "On ne la rallume qu’aux grandes fêtes de l’année, comme Noël et Pâques, par souci d’économie et pour marquer les moments forts",
+          "correct": false
+        },
+        {
+          "label": "Elle signale et honore la présence du Christ au tabernacle : elle doit brûler en permanence, donc on la rallume sans attendre en prévenant le responsable",
+          "correct": true
+        },
+        {
+          "label": "On l’éteint pendant toute la messe pour ne pas distraire l’assemblée, puis on la rallume tranquillement une fois l’église vide",
+          "correct": false
+        }
+      ],
+      "explanation": "Devant le tabernacle où est conservée l’Eucharistie, une lampe spéciale brûle en continu pour indiquer et honorer la présence du Christ. Quand elle s’éteint, on la rallume ou on la remplace aussitôt, en avertissant la personne responsable.",
+      "reference": "Code de droit canonique, can. 940",
+      "validation_note": "Le mode d’alimentation de la lampe (huile, cire, électricité) dépend des normes locales : à préciser par le responsable diocésain.",
+      "local_adaptation": true
+    },
+    {
+      "id": "VET-01",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quel vêtement liturgique le prêtre revêt-il en dernier, par-dessus l’aube et l’étole, pour célébrer la messe ?",
+      "options": [
+        {
+          "label": "La dalmatique",
+          "correct": false
+        },
+        {
+          "label": "La chasuble",
+          "correct": true
+        },
+        {
+          "label": "Le surplis",
+          "correct": false
+        },
+        {
+          "label": "La soutane",
+          "correct": false
+        }
+      ],
+      "explanation": "La chasuble est le grand vêtement propre au prêtre qui préside la messe. La dalmatique est le vêtement du diacre.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-02",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "De quelle couleur est l’aube ?",
+      "options": [
+        {
+          "label": "Blanche",
+          "correct": true
+        },
+        {
+          "label": "Rouge",
+          "correct": false
+        },
+        {
+          "label": "Verte",
+          "correct": false
+        },
+        {
+          "label": "Noire",
+          "correct": false
+        }
+      ],
+      "explanation": "L’aube est une longue tunique blanche, portée par les ministres. Sa blancheur évoque le vêtement blanc du baptême.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-03",
+      "category": "vetements-liturgiques",
+      "type": "true_false",
+      "difficulty": "debutant",
+      "statement": "Le vert est la couleur liturgique du Temps ordinaire.",
+      "answer": true,
+      "explanation": "Le vert, couleur de l’espérance et de la croissance, est utilisé pendant le Temps ordinaire.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-04",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quelle couleur liturgique est utilisée pour la fête d’un martyr et pour la Pentecôte ?",
+      "options": [
+        {
+          "label": "Le blanc",
+          "correct": false
+        },
+        {
+          "label": "Le vert",
+          "correct": false
+        },
+        {
+          "label": "Le rouge",
+          "correct": true
+        },
+        {
+          "label": "Le violet",
+          "correct": false
+        }
+      ],
+      "explanation": "Le rouge rappelle le feu de l’Esprit Saint (Pentecôte) et le sang versé par les martyrs. Il est aussi utilisé le dimanche des Rameaux et le Vendredi saint.",
+      "reference": "Présentation générale du Missel romain, n° 346",
+      "validation_note": "N° 346 repéré par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-05",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quelle couleur liturgique est utilisée pendant l’Avent et le Carême ?",
+      "options": [
+        {
+          "label": "Le vert",
+          "correct": false
+        },
+        {
+          "label": "Le violet",
+          "correct": true
+        },
+        {
+          "label": "Le rouge",
+          "correct": false
+        },
+        {
+          "label": "Le blanc",
+          "correct": false
+        }
+      ],
+      "explanation": "Le violet est la couleur de l’attente (Avent) et de la conversion (Carême). Il exprime un temps de préparation.",
+      "reference": "Présentation générale du Missel romain, n° 346",
+      "validation_note": "N° 346 repéré par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-06",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Comment s’appelle le vêtement liturgique propre au diacre, porté par-dessus l’aube ?",
+      "options": [
+        {
+          "label": "La dalmatique",
+          "correct": true
+        },
+        {
+          "label": "La chasuble",
+          "correct": false
+        },
+        {
+          "label": "La chape",
+          "correct": false
+        },
+        {
+          "label": "Le surplis",
+          "correct": false
+        }
+      ],
+      "explanation": "Le diacre revêt l’aube, l’étole portée en écharpe et la dalmatique. La chasuble est réservée au prêtre.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-07",
+      "category": "vetements-liturgiques",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Quelles pièces composent habituellement la tenue du prêtre à la messe ?",
+      "options": [
+        {
+          "label": "L’aube",
+          "correct": true
+        },
+        {
+          "label": "L’amict",
+          "correct": true
+        },
+        {
+          "label": "La mitre",
+          "correct": false
+        },
+        {
+          "label": "La dalmatique",
+          "correct": false
+        },
+        {
+          "label": "La chasuble",
+          "correct": true
+        },
+        {
+          "label": "L’étole",
+          "correct": true
+        }
+      ],
+      "explanation": "Le prêtre revêt l’amict, l’aube (serrée par un cordon), l’étole, puis la chasuble. La dalmatique est propre au diacre ; la mitre est portée par l’évêque.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-08",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Comment le diacre porte-t-il l’étole ?",
+      "options": [
+        {
+          "label": "Pendante autour du cou, comme le prêtre",
+          "correct": false
+        },
+        {
+          "label": "Autour de la taille",
+          "correct": false
+        },
+        {
+          "label": "En écharpe, sur l’épaule gauche, nouée au côté droit",
+          "correct": true
+        },
+        {
+          "label": "Sur la tête",
+          "correct": false
+        }
+      ],
+      "explanation": "L’étole du diacre se porte en bandoulière, sur l’épaule gauche, alors que le prêtre la porte autour du cou, les deux pans tombant devant.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-09",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quand la couleur rose peut-elle être utilisée ?",
+      "options": [
+        {
+          "label": "Le 1ᵉʳ dimanche de l’Avent et le Mercredi des Cendres",
+          "correct": false
+        },
+        {
+          "label": "Le 3ᵉ dimanche de l’Avent et le 4ᵉ dimanche de Carême",
+          "correct": true
+        },
+        {
+          "label": "À Pâques et à la Pentecôte",
+          "correct": false
+        },
+        {
+          "label": "Tous les dimanches du Temps ordinaire",
+          "correct": false
+        }
+      ],
+      "explanation": "Le rose peut être utilisé au dimanche « Gaudete » (3ᵉ de l’Avent) et au dimanche « Laetare » (4ᵉ de Carême), qui invitent à la joie au cœur d’un temps de préparation. Son emploi est facultatif.",
+      "reference": "Présentation générale du Missel romain, n° 346",
+      "validation_note": "N° 346 repéré par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "VET-10",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Messe de funérailles d’un paroissien. Respo KESSE CHRIST demande à OGOU SWAGGY de préparer les ornements à la sacristie, mais Père ARNAUD TRAORÉ n’a pas encore précisé la couleur. Que fait OGOU SWAGGY ?",
+      "options": [
+        {
+          "label": "Il demande au Père ou à Respo KESSE CHRIST quelle couleur retenir : le violet ou le blanc sont prévus pour les funérailles",
+          "correct": true
+        },
+        {
+          "label": "Il prépare le rouge, couleur du deuil dans la région, sans attendre de consigne du Père, pour que tout soit prêt à l’heure",
+          "correct": false
+        },
+        {
+          "label": "Il prépare le vert, couleur ordinaire, en se disant que le Père s’adaptera de lui-même au dernier moment sans difficulté",
+          "correct": false
+        },
+        {
+          "label": "Il choisit lui-même la couleur qui lui semble la plus belle pour honorer le défunt et réconforter la famille endeuillée",
+          "correct": false
+        }
+      ],
+      "explanation": "Pour les funérailles, le violet ou le blanc peuvent être utilisés ; le noir seulement là où l’usage local le prévoit. C’est le prêtre qui choisit : le servant prépare ce qui lui est indiqué.",
+      "reference": "Présentation générale du Missel romain, n° 346",
+      "validation_note": "Couleurs de funérailles : confirmer l’usage de la Conférence des évêques de Côte d’Ivoire et du diocèse.",
+      "local_adaptation": true
+    },
+    {
+      "id": "VET-11",
+      "category": "vetements-liturgiques",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Ce dimanche, la sacristie ne compte que six aubes à la bonne taille pour huit servants, car le groupe vient d’accueillir de nouveaux membres. ETTIEN ANNE et YAO MIENSAH n’ont pas d’aube prête. Que décide Respo OGOU VIANNEY ?",
+      "options": [
+        {
+          "label": "Il les fait servir en tenue de ville ordinaire, puisqu’il n’y a pas assez d’aubes ce dimanche et que l’essentiel est de servir bien",
+          "correct": false
+        },
+        {
+          "label": "Il demande à tous les servants de retirer leur aube pour que le groupe soit tout à fait uniforme et que personne ne se sente à part",
+          "correct": false
+        },
+        {
+          "label": "Il leur fait mettre des ornements de prêtre trouvés à la sacristie pour les besoins de la messe et pour ne pas manquer de servants",
+          "correct": false
+        },
+        {
+          "label": "Il leur prête des aubes de rechange (ajustées avec un cordon) ou le vêtement de service approuvé localement, et prévoit des aubes supplémentaires pour la suite",
+          "correct": true
+        }
+      ],
+      "explanation": "Les ministres non ordonnés portent l’aube ou un autre vêtement approuvé dans leur région, pour que l’attention reste sur le service de la célébration. En cas de manque, on cherche une solution simple, sans humilier personne, et on prévoit le matériel nécessaire.",
+      "reference": "Présentation générale du Missel romain, n° 339 (numéro non vérifié)",
+      "validation_note": "N° 339 cité de mémoire, non retrouvé par recherche : à vérifier. Vêtement de service « approuvé » : préciser avec le diocèse.",
+      "local_adaptation": true
+    },
+    {
+      "id": "BIB-01",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Combien y a-t-il d’évangiles dans le Nouveau Testament ?",
+      "options": [
+        {
+          "label": "Trois",
+          "correct": false
+        },
+        {
+          "label": "Quatre",
+          "correct": true
+        },
+        {
+          "label": "Cinq",
+          "correct": false
+        },
+        {
+          "label": "Douze",
+          "correct": false
+        }
+      ],
+      "explanation": "Il y a quatre évangiles : selon saint Matthieu, saint Marc, saint Luc et saint Jean.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-02",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quels sont les quatre évangélistes ?",
+      "options": [
+        {
+          "label": "Matthieu, Marc, Luc et Jean",
+          "correct": true
+        },
+        {
+          "label": "Pierre, Paul, Jacques et Jean",
+          "correct": false
+        },
+        {
+          "label": "Matthieu, Pierre, Luc et André",
+          "correct": false
+        },
+        {
+          "label": "Marc, Luc, Paul et Barnabé",
+          "correct": false
+        }
+      ],
+      "explanation": "Les quatre évangélistes sont Matthieu, Marc, Luc et Jean.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-03",
+      "category": "bible-evangile",
+      "type": "true_false",
+      "difficulty": "debutant",
+      "statement": "La Bible catholique comprend 73 livres.",
+      "answer": true,
+      "explanation": "La Bible catholique compte 73 livres : 46 pour l’Ancien Testament et 27 pour le Nouveau Testament.",
+      "reference": null,
+      "validation_note": "Canon catholique : à confirmer avec la préface de la Bible utilisée par la paroisse.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-04",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Dans quelle ville Jésus est-il né, selon les Évangiles ?",
+      "options": [
+        {
+          "label": "Nazareth",
+          "correct": false
+        },
+        {
+          "label": "Jérusalem",
+          "correct": false
+        },
+        {
+          "label": "Bethléem",
+          "correct": true
+        },
+        {
+          "label": "Capharnaüm",
+          "correct": false
+        }
+      ],
+      "explanation": "Les évangiles de Matthieu et de Luc situent la naissance de Jésus à Bethléem. Il a ensuite grandi à Nazareth.",
+      "reference": "Lc 2,4-7 ; Mt 2,1",
+      "validation_note": "Références bibliques à vérifier dans la traduction utilisée (liturgique).",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-05",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Dans quel évangile est raconté le miracle des noces de Cana, premier « signe » de Jésus ?",
+      "options": [
+        {
+          "label": "L’évangile selon saint Matthieu",
+          "correct": false
+        },
+        {
+          "label": "L’évangile selon saint Jean",
+          "correct": true
+        },
+        {
+          "label": "L’évangile selon saint Marc",
+          "correct": false
+        },
+        {
+          "label": "L’évangile selon saint Luc",
+          "correct": false
+        }
+      ],
+      "explanation": "Seul l’évangile de Jean raconte les noces de Cana, où Jésus change l’eau en vin à la demande de sa mère.",
+      "reference": "Jn 2,1-11",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-06",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Selon la tradition, quel évangéliste a aussi écrit les Actes des Apôtres ?",
+      "options": [
+        {
+          "label": "Luc",
+          "correct": true
+        },
+        {
+          "label": "Marc",
+          "correct": false
+        },
+        {
+          "label": "Jean",
+          "correct": false
+        },
+        {
+          "label": "Matthieu",
+          "correct": false
+        }
+      ],
+      "explanation": "L’évangile selon Luc et les Actes des Apôtres forment une œuvre en deux volumes, dédiée à Théophile.",
+      "reference": "Lc 1,1-4 ; Ac 1,1",
+      "validation_note": "Attribution traditionnelle : à confirmer par le formateur.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-07",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quel ange annonce à Marie qu’elle sera la mère du Sauveur ?",
+      "options": [
+        {
+          "label": "L’ange Michel",
+          "correct": false
+        },
+        {
+          "label": "L’ange Raphaël",
+          "correct": false
+        },
+        {
+          "label": "L’ange Uriel",
+          "correct": false
+        },
+        {
+          "label": "L’ange Gabriel",
+          "correct": true
+        }
+      ],
+      "explanation": "L’ange Gabriel est envoyé à Nazareth auprès de Marie : c’est l’Annonciation.",
+      "reference": "Lc 1,26-38",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-08",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Dans quel livre de l’Ancien Testament est racontée la vocation de Samuel, enfant au service du sanctuaire ?",
+      "options": [
+        {
+          "label": "La Genèse",
+          "correct": false
+        },
+        {
+          "label": "L’Exode",
+          "correct": false
+        },
+        {
+          "label": "Le premier livre de Samuel",
+          "correct": true
+        },
+        {
+          "label": "Le livre d’Isaïe",
+          "correct": false
+        }
+      ],
+      "explanation": "Appelé par Dieu pendant la nuit alors qu’il servait dans le sanctuaire auprès du prêtre Éli, le jeune Samuel répond : « Parle, Seigneur, ton serviteur écoute. » C’est un beau modèle pour le servant.",
+      "reference": "1 S 3,1-10",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-09",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Selon l’Évangile, combien de jours Jésus a-t-il jeûné dans le désert avant d’être tenté ?",
+      "options": [
+        {
+          "label": "Sept jours",
+          "correct": false
+        },
+        {
+          "label": "Quarante jours",
+          "correct": true
+        },
+        {
+          "label": "Trois jours",
+          "correct": false
+        },
+        {
+          "label": "Cinquante jours",
+          "correct": false
+        }
+      ],
+      "explanation": "Jésus jeûne quarante jours et quarante nuits dans le désert : c’est le modèle des quarante jours du Carême.",
+      "reference": "Mt 4,1-2",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-10",
+      "category": "bible-evangile",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Lesquels de ces évangiles sont appelés « synoptiques » ?",
+      "options": [
+        {
+          "label": "Matthieu",
+          "correct": true
+        },
+        {
+          "label": "Marc",
+          "correct": true
+        },
+        {
+          "label": "Luc",
+          "correct": true
+        },
+        {
+          "label": "Jean",
+          "correct": false
+        },
+        {
+          "label": "Les Actes des Apôtres",
+          "correct": false
+        }
+      ],
+      "explanation": "Les évangiles de Matthieu, Marc et Luc sont dits synoptiques car, malgré leurs différences, on peut les lire en parallèle (« d’un seul coup d’œil »). L’évangile de Jean a une structure différente.",
+      "reference": null,
+      "validation_note": "Terme technique de l’exégèse : à confirmer par le formateur.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-11",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Dans la tradition chrétienne, quel évangéliste est représenté par un lion ?",
+      "options": [
+        {
+          "label": "Matthieu",
+          "correct": false
+        },
+        {
+          "label": "Luc",
+          "correct": false
+        },
+        {
+          "label": "Jean",
+          "correct": false
+        },
+        {
+          "label": "Marc",
+          "correct": true
+        }
+      ],
+      "explanation": "Selon la tradition iconographique : Matthieu est représenté par un homme (ou un ange), Marc par un lion, Luc par un taureau et Jean par un aigle.",
+      "reference": null,
+      "validation_note": "Tradition iconographique (non doctrinale) : à confirmer.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-12",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Messe dominicale solennelle. Respo KESSE CHRIST explique à ETTIEN ANNE et KESSE HANS leur mission de céroféraires pendant l’Évangile. Quelle consigne est exacte ?",
+      "options": [
+        {
+          "label": "Ils posent les cierges au sol et s’asseyent, puisque l’Évangile est une lecture comme les autres et qu’il n’y a rien de plus à faire",
+          "correct": false
+        },
+        {
+          "label": "Ils éteignent les cierges avant l’Évangile pour mieux écouter le texte proclamé, car la lumière pourrait distraire l’assemblée",
+          "correct": false
+        },
+        {
+          "label": "Ils accompagnent le livre de l’Évangile vers l’ambon avec leurs cierges allumés, puis se tiennent debout pendant la proclamation, en signe d’honneur",
+          "correct": true
+        },
+        {
+          "label": "Ils lisent eux-mêmes l’Évangile si le prêtre en a besoin à ce moment-là, car les servants connaissent bien les textes",
+          "correct": false
+        }
+      ],
+      "explanation": "L’Évangile est le sommet de la Liturgie de la Parole : on se lève, on acclame le Christ qui parle, et les cierges (parfois l’encens) honorent sa présence. L’Évangile est proclamé par le diacre ou le prêtre.",
+      "reference": null,
+      "validation_note": "Source d’appui probable : PGMR, n° 133-134 et 59 (numéros non vérifiés). À valider par le curé.",
+      "local_adaptation": false
+    },
+    {
+      "id": "BIB-13",
+      "category": "bible-evangile",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "À la répétition, MASCO DADJI propose que le lecteur proclame les lectures dans sa Bible de poche, plus facile à emporter. Que répond Respo DJAMA CHRIST ?",
+      "options": [
+        {
+          "label": "On peut utiliser n’importe quelle Bible, selon la préférence du lecteur et la facilité à la porter jusqu’à l’ambon, puisque le texte est le même",
+          "correct": false
+        },
+        {
+          "label": "À la messe, on utilise le lectionnaire, qui rassemble les textes choisis par l’Église pour chaque jour et qu’on honore comme livre liturgique",
+          "correct": true
+        },
+        {
+          "label": "On peut remplacer les lectures prévues par un texte de son choix si l’on pense qu’il convient mieux à la communauté ce jour-là",
+          "correct": false
+        },
+        {
+          "label": "Le lectionnaire est réservé aux grandes fêtes de l’année ; les autres jours, une simple Bible suffit amplement pour la messe",
+          "correct": false
+        }
+      ],
+      "explanation": "Les lectures de la messe sont choisies et organisées par l’Église dans le lectionnaire, qui se trouve à l’ambon. Les textes bibliques de la messe ne sont ni omis ni remplacés par d’autres textes.",
+      "reference": null,
+      "validation_note": "Source d’appui probable : PGMR, n° 57 et 349 (numéros non vérifiés). À valider par le curé.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-01",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Par quel temps liturgique commence l’année liturgique ?",
+      "options": [
+        {
+          "label": "Le Carême",
+          "correct": false
+        },
+        {
+          "label": "L’Avent",
+          "correct": true
+        },
+        {
+          "label": "Noël",
+          "correct": false
+        },
+        {
+          "label": "Pâques",
+          "correct": false
+        }
+      ],
+      "explanation": "L’année liturgique commence au 1ᵉʳ dimanche de l’Avent, quatre semaines avant Noël.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-02",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Combien de dimanches comporte le temps de l’Avent ?",
+      "options": [
+        {
+          "label": "Quatre",
+          "correct": true
+        },
+        {
+          "label": "Deux",
+          "correct": false
+        },
+        {
+          "label": "Trois",
+          "correct": false
+        },
+        {
+          "label": "Cinq",
+          "correct": false
+        }
+      ],
+      "explanation": "L’Avent compte toujours quatre dimanches : c’est le temps de préparation à la venue du Christ, à Noël et à la fin des temps.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-03",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quel jour commence le Carême ?",
+      "options": [
+        {
+          "label": "Le dimanche des Rameaux",
+          "correct": false
+        },
+        {
+          "label": "Le Vendredi saint",
+          "correct": false
+        },
+        {
+          "label": "Le jour de l’Épiphanie",
+          "correct": false
+        },
+        {
+          "label": "Le mercredi des Cendres",
+          "correct": true
+        }
+      ],
+      "explanation": "Le Carême, temps de quarante jours de conversion et de préparation à Pâques, commence le mercredi des Cendres.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-04",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Que célèbre-t-on le dimanche des Rameaux ?",
+      "options": [
+        {
+          "label": "La résurrection de Jésus au matin de Pâques, après sa mort sur la croix",
+          "correct": false
+        },
+        {
+          "label": "La descente de l’Esprit Saint sur les apôtres, cinquante jours après Pâques",
+          "correct": false
+        },
+        {
+          "label": "L’entrée de Jésus à Jérusalem, qui ouvre la Semaine sainte",
+          "correct": true
+        },
+        {
+          "label": "Le dernier repas de Jésus avec ses apôtres, la veille de sa mort",
+          "correct": false
+        }
+      ],
+      "explanation": "Le dimanche des Rameaux, on commémore l’entrée de Jésus à Jérusalem, acclamé par la foule avec des rameaux. On y lit aussi le récit de la Passion.",
+      "reference": "Mt 21,1-11",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-05",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Combien de jours dure le temps pascal, de Pâques à la Pentecôte ?",
+      "options": [
+        {
+          "label": "Quarante jours",
+          "correct": false
+        },
+        {
+          "label": "Cinquante jours",
+          "correct": true
+        },
+        {
+          "label": "Sept jours",
+          "correct": false
+        },
+        {
+          "label": "Cent jours",
+          "correct": false
+        }
+      ],
+      "explanation": "Le temps pascal dure cinquante jours, jusqu’au dimanche de la Pentecôte (mot qui signifie « cinquantième »).",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-06",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "À quelle date fête-t-on l’Assomption de la Vierge Marie ?",
+      "options": [
+        {
+          "label": "Le 15 août",
+          "correct": true
+        },
+        {
+          "label": "Le 8 décembre",
+          "correct": false
+        },
+        {
+          "label": "Le 25 mars",
+          "correct": false
+        },
+        {
+          "label": "Le 1ᵉʳ novembre",
+          "correct": false
+        }
+      ],
+      "explanation": "L’Assomption, le 15 août, célèbre Marie accueillie corps et âme dans la gloire de Dieu. C’est un jour férié en Côte d’Ivoire.",
+      "reference": null,
+      "validation_note": "Jour férié local : à confirmer selon le calendrier civil en vigueur.",
+      "local_adaptation": true
+    },
+    {
+      "id": "ANN-07",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Que désigne le Triduum pascal ?",
+      "options": [
+        {
+          "label": "Les trois premiers jours du Carême, qui suivent le mercredi des Cendres",
+          "correct": false
+        },
+        {
+          "label": "Les trois jours qui suivent la Pentecôte, pour fêter l’Esprit Saint",
+          "correct": false
+        },
+        {
+          "label": "Les trois dimanches de l’Avent qui précèdent la fête de Noël",
+          "correct": false
+        },
+        {
+          "label": "Les trois jours saints, du soir du Jeudi saint au dimanche de Pâques",
+          "correct": true
+        }
+      ],
+      "explanation": "Le Triduum pascal est le cœur de l’année liturgique : il commence avec la messe du soir du Jeudi saint (Cène du Seigneur), passe par le Vendredi saint et la Veillée pascale, et s’achève le dimanche de Pâques.",
+      "reference": null,
+      "validation_note": "À confirmer avec les Normes universelles de l’année liturgique (numéro à compléter).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-08",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "À quel moment change le cycle des lectures du dimanche (année A, B ou C) ?",
+      "options": [
+        {
+          "label": "Le 1ᵉʳ janvier",
+          "correct": false
+        },
+        {
+          "label": "À Pâques",
+          "correct": false
+        },
+        {
+          "label": "Au 1ᵉʳ dimanche de l’Avent",
+          "correct": true
+        },
+        {
+          "label": "Au mercredi des Cendres",
+          "correct": false
+        }
+      ],
+      "explanation": "Le cycle des lectures dominicales (A, B, C) change avec l’année liturgique, c’est-à-dire au 1ᵉʳ dimanche de l’Avent.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-09",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quel évangile est principalement lu aux dimanches de l’année B ?",
+      "options": [
+        {
+          "label": "L’évangile selon saint Matthieu",
+          "correct": false
+        },
+        {
+          "label": "L’évangile selon saint Marc",
+          "correct": true
+        },
+        {
+          "label": "L’évangile selon saint Luc",
+          "correct": false
+        },
+        {
+          "label": "L’évangile selon saint Jean",
+          "correct": false
+        }
+      ],
+      "explanation": "Année A : Matthieu ; année B : Marc ; année C : Luc. L’évangile de Jean est lu surtout pendant le temps pascal et à d’autres moments forts (par exemple le chapitre 6 en année B).",
+      "reference": null,
+      "validation_note": "À confirmer avec le Lectionnaire dominical.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-10",
+      "category": "annee-liturgique",
+      "type": "true_false",
+      "difficulty": "avance",
+      "statement": "Le Temps ordinaire est le temps des grandes fêtes de Noël et de Pâques.",
+      "answer": false,
+      "explanation": "Noël et Pâques ont leurs propres temps liturgiques. Le Temps ordinaire, en vert, est celui où l’on suit la vie et l’enseignement de Jésus semaine après semaine.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ANN-11",
+      "category": "annee-liturgique",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Au soir du Jeudi saint, Père ARNAUD TRAORÉ célèbre la messe de la Cène du Seigneur. Respo OGOU VIANNEY prépare MASCO DADJI et YAO MIENSAH au moment du Gloria. Que doit-il leur rappeler ?",
+      "options": [
+        {
+          "label": "Les cloches sonnent sans arrêt du début jusqu’à la fin de la messe, comme à chaque grande fête de l’année liturgique",
+          "correct": false
+        },
+        {
+          "label": "Les cloches ne sonnent pas du tout ce soir-là, mais reprennent dès le lendemain, le Vendredi saint, pour marquer la Passion",
+          "correct": false
+        },
+        {
+          "label": "Les cloches se taisent à l’entrée du prêtre et ne sonnent qu’à la fin de la messe, au moment de la bénédiction",
+          "correct": false
+        },
+        {
+          "label": "Les cloches sonnent pendant le Gloria, puis se taisent jusqu’au Gloria de la Veillée pascale",
+          "correct": true
+        }
+      ],
+      "explanation": "À la messe de la Cène, les cloches sonnent pendant le Gloria, puis restent silencieuses jusqu’au Gloria de la Veillée pascale : ce silence exprime la tristesse de la Passion. Certaines communautés signifient ce silence autrement (par exemple avec une crécelle) : on suit les consignes du diocèse.",
+      "reference": null,
+      "validation_note": "Rubrique du Missel confirmée par plusieurs sources en ligne ; les usages (sonnette de l’autel, crécelle) varient : à préciser par le curé.",
+      "local_adaptation": true
+    },
+    {
+      "id": "ANN-12",
+      "category": "annee-liturgique",
+      "type": "multiple",
+      "difficulty": "expert",
+      "statement": "Le 8 décembre tombe un mardi de l’Avent. Respo DJAMA CHRIST prépare avec Père FRANCK HERMAN SOKO la messe de la solennité de l’Immaculée Conception. Quelles indications sont exactes ?",
+      "options": [
+        {
+          "label": "Les ornements sont blancs",
+          "correct": true
+        },
+        {
+          "label": "Le Gloria est chanté ou dit",
+          "correct": true
+        },
+        {
+          "label": "Le Credo est dit",
+          "correct": true
+        },
+        {
+          "label": "Les ornements sont obligatoirement violets, car nous sommes en Avent",
+          "correct": false
+        },
+        {
+          "label": "Le Gloria est omis, car nous sommes en Avent",
+          "correct": false
+        }
+      ],
+      "explanation": "Une solennité l’emporte sur la couleur du temps : blanc, Gloria et Credo. Attention : si le 8 décembre tombe un dimanche de l’Avent, le dimanche l’emporte et la solennité est célébrée le lendemain.",
+      "reference": null,
+      "validation_note": "Règles de préséance et de transfert à confirmer avec les Normes universelles de l’année liturgique et le calendrier du diocèse.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-01",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Que fait-on pour saluer le Saint-Sacrement présent dans le tabernacle ?",
+      "options": [
+        {
+          "label": "On salue de la main droite en inclinant légèrement les épaules",
+          "correct": false
+        },
+        {
+          "label": "On fait la génuflexion (on fléchit le genou droit jusqu’à terre)",
+          "correct": true
+        },
+        {
+          "label": "On incline simplement la tête, comme pour saluer une personne",
+          "correct": false
+        },
+        {
+          "label": "On ne fait rien de particulier, le tabernacle étant un meuble comme un autre",
+          "correct": false
+        }
+      ],
+      "explanation": "La génuflexion signifie l’adoration. Elle est réservée au Saint-Sacrement et, du Vendredi saint à la Veillée pascale, à la sainte Croix.",
+      "reference": "Présentation générale du Missel romain, n° 274",
+      "validation_note": "N° 274 confirmé par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-02",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quelle est l’attitude habituelle de l’assemblée pendant la proclamation de l’Évangile ?",
+      "options": [
+        {
+          "label": "Debout",
+          "correct": true
+        },
+        {
+          "label": "Assise",
+          "correct": false
+        },
+        {
+          "label": "À genoux",
+          "correct": false
+        },
+        {
+          "label": "En marchant en procession",
+          "correct": false
+        }
+      ],
+      "explanation": "L’assemblée se lève pour accueillir l’Évangile, la parole même du Christ, et reste debout pendant sa proclamation.",
+      "reference": "Présentation générale du Missel romain, n° 43",
+      "validation_note": "N° 43 confirmé par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-03",
+      "category": "gestes-attitudes",
+      "type": "true_false",
+      "difficulty": "debutant",
+      "statement": "En entrant dans l’église, on peut se signer avec de l’eau bénite pour se souvenir de son baptême.",
+      "answer": true,
+      "explanation": "Se signer avec l’eau bénite rappelle le baptême : on entre dans la maison de Dieu en renouvelant son appartenance au Christ.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-04",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Que fait-on habituellement pendant l’homélie ?",
+      "options": [
+        {
+          "label": "On reste debout",
+          "correct": false
+        },
+        {
+          "label": "On se met à genoux",
+          "correct": false
+        },
+        {
+          "label": "On s’assoit et on écoute",
+          "correct": true
+        },
+        {
+          "label": "On chante",
+          "correct": false
+        }
+      ],
+      "explanation": "L’assemblée s’assoit pour écouter les lectures avant l’Évangile, le psaume et l’homélie.",
+      "reference": "Présentation générale du Missel romain, n° 43",
+      "validation_note": "N° 43 confirmé par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-05",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Que signifie le mot « Amen » ?",
+      "options": [
+        {
+          "label": "« Au revoir, la messe est terminée »",
+          "correct": false
+        },
+        {
+          "label": "« Oui, c’est vrai, nous y croyons »",
+          "correct": true
+        },
+        {
+          "label": "« Merci, Seigneur, pour ces dons »",
+          "correct": false
+        },
+        {
+          "label": "« Silence, la prière commence »",
+          "correct": false
+        }
+      ],
+      "explanation": "« Amen » vient de l’hébreu : on y adhère de tout son cœur à ce que l’on vient de dire ou d’entendre.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-06",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Que répond le fidèle quand le ministre lui présente l’hostie en disant « Le Corps du Christ » ?",
+      "options": [
+        {
+          "label": "« Amen »",
+          "correct": true
+        },
+        {
+          "label": "« Merci »",
+          "correct": false
+        },
+        {
+          "label": "« Gloire à Dieu »",
+          "correct": false
+        },
+        {
+          "label": "Rien, il garde le silence",
+          "correct": false
+        }
+      ],
+      "explanation": "Par « Amen », le fidèle professe sa foi : cette hostie est bien le Corps du Christ.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-07",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Que font les ministres devant l’autel quand le tabernacle n’est pas dans le sanctuaire ?",
+      "options": [
+        {
+          "label": "Une génuflexion",
+          "correct": false
+        },
+        {
+          "label": "Un simple signe de croix",
+          "correct": false
+        },
+        {
+          "label": "Rien du tout",
+          "correct": false
+        },
+        {
+          "label": "Une inclination profonde à l’autel",
+          "correct": true
+        }
+      ],
+      "explanation": "S’il n’y a pas de tabernacle dans le sanctuaire, les ministres saluent l’autel (signe du Christ) par une inclination profonde en arrivant et en partant. La génuflexion est réservée au Saint-Sacrement.",
+      "reference": "Présentation générale du Missel romain, n° 274-275",
+      "validation_note": "N° 274 confirmé en partie par recherche en ligne ; détail du sanctuaire à vérifier sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-08",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "À quel moment de la messe se frappe-t-on traditionnellement la poitrine ?",
+      "options": [
+        {
+          "label": "Pendant le Credo, au moment de dire « il s’est incarné »",
+          "correct": false
+        },
+        {
+          "label": "Pendant l’Évangile, quand on trace les trois petites croix",
+          "correct": false
+        },
+        {
+          "label": "Pendant « Je confesse à Dieu » (« oui, j’ai vraiment péché »)",
+          "correct": true
+        },
+        {
+          "label": "Pendant le Saint, Saint, Saint, à la fin du chant",
+          "correct": false
+        }
+      ],
+      "explanation": "En se frappant la poitrine pendant l’acte pénitentiel, on reconnaît humblement qu’on est pécheur.",
+      "reference": null,
+      "validation_note": "À confirmer dans l’Ordo de la messe.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-09",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Que signifie la génuflexion ?",
+      "options": [
+        {
+          "label": "Le simple respect pour une personne",
+          "correct": false
+        },
+        {
+          "label": "L’adoration",
+          "correct": true
+        },
+        {
+          "label": "Le remerciement",
+          "correct": false
+        },
+        {
+          "label": "La demande de pardon",
+          "correct": false
+        }
+      ],
+      "explanation": "La génuflexion (genou droit jusqu’à terre) exprime l’adoration. Elle est donc réservée au Saint-Sacrement et, du Vendredi saint à la Veillée pascale, à la sainte Croix. L’inclination, elle, exprime le respect dû aux personnes ou à leurs représentations.",
+      "reference": "Présentation générale du Missel romain, n° 274-275",
+      "validation_note": "N° 274-275 confirmés par recherche en ligne ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "GES-10",
+      "category": "gestes-attitudes",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Parmi ces moments, lesquels se vivent habituellement debout ?",
+      "options": [
+        {
+          "label": "La proclamation de l’Évangile",
+          "correct": true
+        },
+        {
+          "label": "Le Credo",
+          "correct": true
+        },
+        {
+          "label": "La prière universelle",
+          "correct": true
+        },
+        {
+          "label": "L’homélie",
+          "correct": false
+        },
+        {
+          "label": "La première lecture",
+          "correct": false
+        }
+      ],
+      "explanation": "L’assemblée se tient debout à l’Évangile, au Credo et à la prière universelle. Elle s’assoit pour les lectures avant l’Évangile, le psaume et l’homélie.",
+      "reference": "Présentation générale du Missel romain, n° 43",
+      "validation_note": "N° 43 confirmé par recherche en ligne ; adaptations possibles par la Conférence des évêques.",
+      "local_adaptation": true
+    },
+    {
+      "id": "GES-11",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Pendant la prière eucharistique, PAPA YOBOUET, qui souffre d’un genou, hésite à s’agenouiller à la consécration. Que lui indique Respo DJAMA CHRIST ?",
+      "options": [
+        {
+          "label": "Qu’il doit s’agenouiller malgré la douleur, sous peine de ne pas pouvoir communier ce jour-là, car la règle ne souffre aucune exception",
+          "correct": false
+        },
+        {
+          "label": "Qu’il doit quitter l’église avant la consécration pour ne pas troubler les autres fidèles qui sont tous à genoux autour de lui",
+          "correct": false
+        },
+        {
+          "label": "Qu’il peut s’asseoir et poursuivre une conversation avec son voisin pendant la prière eucharistique, puisqu’il ne peut pas s’agenouiller",
+          "correct": false
+        },
+        {
+          "label": "Qu’on s’agenouille normalement, sauf raison de santé ou autre juste raison ; il peut rester debout en faisant une inclination profonde à la génuflexion du prêtre",
+          "correct": true
+        }
+      ],
+      "explanation": "La norme prévoit l’agenouillement à la consécration, sauf si la santé, le manque de place, le grand nombre ou d’autres justes raisons s’y opposent. Ceux qui ne s’agenouillent pas font une inclination profonde pendant la génuflexion du prêtre. Les Conférences des évêques peuvent adapter ces gestes.",
+      "reference": "Présentation générale du Missel romain, n° 43 ; Catéchisme de l’Église catholique, n° 1378",
+      "validation_note": "Norme confirmée par recherche en ligne ; adaptation de la Conférence des évêques de Côte d’Ivoire à confirmer.",
+      "local_adaptation": true
+    },
+    {
+      "id": "GES-12",
+      "category": "gestes-attitudes",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "À l’arrivée devant l’autel, BASSOLE WILLIAMS porte la croix de procession, entre ETTIEN ANNE et KESSE HANS qui portent les cierges. Quel geste de révérence font-ils ?",
+      "options": [
+        {
+          "label": "Une génuflexion tous les trois ensemble, en posant un genou à terre devant l’autel",
+          "correct": false
+        },
+        {
+          "label": "Une inclination profonde, en posant d’abord la croix par terre pour pouvoir s’incliner",
+          "correct": false
+        },
+        {
+          "label": "Une inclination de la tête, sans génuflexion, car ils portent la croix et les cierges",
+          "correct": true
+        },
+        {
+          "label": "Aucun geste de révérence, en toutes circonstances, puisqu’ils ont les mains occupées",
+          "correct": false
+        }
+      ],
+      "explanation": "Les ministres qui portent la croix de procession ou les cierges font une inclination de la tête à la place de la génuflexion.",
+      "reference": "Présentation générale du Missel romain, n° 274",
+      "validation_note": "Texte confirmé par recherche en ligne (extrait français) ; à confirmer sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-01",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Quel est le rôle principal du servant de messe ?",
+      "options": [
+        {
+          "label": "Diriger les chants de l’assemblée et donner le ton aux fidèles pendant toute la messe",
+          "correct": false
+        },
+        {
+          "label": "Aider le prêtre et servir à l’autel avec respect, pour que la célébration se déroule dignement",
+          "correct": true
+        },
+        {
+          "label": "Remplacer le prêtre lorsqu’il est absent ou en retard pour célébrer la messe",
+          "correct": false
+        },
+        {
+          "label": "Faire la quête auprès des fidèles et compter l’argent à la fin de la célébration",
+          "correct": false
+        }
+      ],
+      "explanation": "Le servant est au service de la célébration : il prépare, accompagne, porte, présente. Il ne remplace pas le prêtre et son service est une façon de prier.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-02",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Comment appelle-t-on le servant qui porte l’encensoir ?",
+      "options": [
+        {
+          "label": "Le thuriféraire",
+          "correct": true
+        },
+        {
+          "label": "Le céroféraire",
+          "correct": false
+        },
+        {
+          "label": "Le crucifère",
+          "correct": false
+        },
+        {
+          "label": "Le lecteur",
+          "correct": false
+        }
+      ],
+      "explanation": "Le thuriféraire porte l’encensoir (thuribule). Le céroféraire porte un cierge, le crucifère la croix.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-03",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Comment appelle-t-on les servants qui portent les cierges ?",
+      "options": [
+        {
+          "label": "Les thuriféraires",
+          "correct": false
+        },
+        {
+          "label": "Les crucifères",
+          "correct": false
+        },
+        {
+          "label": "Les sacristains",
+          "correct": false
+        },
+        {
+          "label": "Les céroféraires",
+          "correct": true
+        }
+      ],
+      "explanation": "Les céroféraires portent les cierges (chandeliers) en procession et accompagnent l’Évangile.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-04",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Comment appelle-t-on le servant qui porte la croix de procession ?",
+      "options": [
+        {
+          "label": "Le thuriféraire",
+          "correct": false
+        },
+        {
+          "label": "Le céroféraire",
+          "correct": false
+        },
+        {
+          "label": "Le crucifère",
+          "correct": true
+        },
+        {
+          "label": "Le naviculaire",
+          "correct": false
+        }
+      ],
+      "explanation": "Le crucifère ouvre la procession, entre les deux céroféraires. Il fait face à l’assemblée avec la croix, signe du Christ qui conduit son peuple.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-05",
+      "category": "role-servant",
+      "type": "true_false",
+      "difficulty": "intermediaire",
+      "statement": "Un servant de messe peut distribuer la communion de lui-même lorsqu’il manque des ministres.",
+      "answer": false,
+      "explanation": "La communion est distribuée par les ministres ordinaires (évêque, prêtre, diacre) et, si nécessaire, par des ministres extraordinaires dûment désignés. Un servant ne distribue pas la communion de sa propre initiative.",
+      "reference": null,
+      "validation_note": "Dispositions locales sur les ministres extraordinaires : à confirmer avec le diocèse.",
+      "local_adaptation": true
+    },
+    {
+      "id": "ROL-06",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quelle attitude convient au servant dans le sanctuaire ?",
+      "options": [
+        {
+          "label": "Se tenir avec dignité et recueillement, sans bavarder ni jouer",
+          "correct": true
+        },
+        {
+          "label": "Se tenir à l’aise et décontracté, comme à la maison, pour paraître naturel",
+          "correct": false
+        },
+        {
+          "label": "Saluer ses amis dans l’assemblée et leur faire de petits signes",
+          "correct": false
+        },
+        {
+          "label": "Regarder l’heure régulièrement et préparer sa sortie avant la fin de la messe",
+          "correct": false
+        }
+      ],
+      "explanation": "Le servant est vu de toute l’assemblée : sa tenue, son attention et son silence aident chacun à prier.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-07",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Que fait le servant au moment de la préparation des dons (offertoire) ?",
+      "options": [
+        {
+          "label": "Il distribue les hosties aux fidèles à la place du prêtre pendant la procession des dons",
+          "correct": false
+        },
+        {
+          "label": "Il proclame l’Évangile à l’ambon pendant que le prêtre prépare l’autel",
+          "correct": false
+        },
+        {
+          "label": "Il récite à voix haute la prière eucharistique avec le prêtre devant l’assemblée",
+          "correct": false
+        },
+        {
+          "label": "Il aide à préparer l’autel : il apporte le calice, les burettes et aide au lavabo",
+          "correct": true
+        }
+      ],
+      "explanation": "À la préparation des dons, les servants disposent sur l’autel le nécessaire (calice, missel, burettes) et assistent le prêtre pour le lavabo.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-08",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Pourquoi le servant doit-il arriver à l’avance, avant la messe ?",
+      "options": [
+        {
+          "label": "Pour choisir sa place préférée dans le sanctuaire avant les autres servants",
+          "correct": false
+        },
+        {
+          "label": "Pour discuter tranquillement avec ses amis avant le début de la messe",
+          "correct": false
+        },
+        {
+          "label": "Pour préparer ce qui est nécessaire (livres, objets, cierges, ornements) et se recueillir",
+          "correct": true
+        },
+        {
+          "label": "Pour demander au prêtre de modifier le déroulement de la célébration",
+          "correct": false
+        }
+      ],
+      "explanation": "Une messe bien préparée est une messe vécue sans précipitation. Le servant vérifie le matériel et prend le temps de se recueillir.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-09",
+      "category": "role-servant",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Parmi ces tâches, lesquelles peuvent être confiées à un servant de messe ?",
+      "options": [
+        {
+          "label": "Porter la croix ou un cierge en procession",
+          "correct": true
+        },
+        {
+          "label": "Présenter les burettes et aider au lavabo",
+          "correct": true
+        },
+        {
+          "label": "Porter l’encensoir",
+          "correct": true
+        },
+        {
+          "label": "Prononcer la prière eucharistique",
+          "correct": false
+        },
+        {
+          "label": "Donner l’absolution des péchés",
+          "correct": false
+        }
+      ],
+      "explanation": "Les servants portent, présentent et accompagnent. La prière eucharistique et l’absolution sont réservées au prêtre.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-10",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Dans une paroisse, qui est responsable en dernier ressort de la liturgie, y compris du groupe des servants ?",
+      "options": [
+        {
+          "label": "Le curé, sous l’autorité de l’évêque",
+          "correct": true
+        },
+        {
+          "label": "Le plus ancien des servants du groupe",
+          "correct": false
+        },
+        {
+          "label": "Le chef de la chorale de la paroisse",
+          "correct": false
+        },
+        {
+          "label": "Les parents des servants, réunis en association",
+          "correct": false
+        }
+      ],
+      "explanation": "Le curé, sous l’autorité de l’évêque, est responsable de la vie liturgique de sa paroisse. Les responsables de servants organisent le service en collaboration avec lui.",
+      "reference": "Code de droit canonique, can. 528 § 2",
+      "validation_note": "Canon cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-11",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Procession d’entrée d’un dimanche solennel avec encens. Respo DJAMA CHRIST organise : GOH LOÏC (encensoir), BASSOLE WILLIAMS (croix), ETTIEN ANNE et KESSE HANS (cierges). Dans quel ordre avancent-ils ?",
+      "options": [
+        {
+          "label": "BASSOLE WILLIAMS (croix) en tête, puis GOH LOÏC (encensoir), puis ETTIEN ANNE et KESSE HANS (cierges), puis le prêtre à la suite",
+          "correct": false
+        },
+        {
+          "label": "ETTIEN ANNE et KESSE HANS (cierges) devant, puis BASSOLE WILLIAMS (croix), puis GOH LOÏC (encensoir), puis le prêtre à la fin",
+          "correct": false
+        },
+        {
+          "label": "Le prêtre en tête pour accueillir l’assemblée, suivi de tous les servants dans l’ordre d’arrivée à la sacristie",
+          "correct": false
+        },
+        {
+          "label": "GOH LOÏC en tête avec l’encensoir, puis BASSOLE WILLIAMS avec la croix entre ETTIEN ANNE et KESSE HANS (cierges), puis les autres ministres et le prêtre",
+          "correct": true
+        }
+      ],
+      "explanation": "Dans la procession d’entrée : le thuriféraire avec l’encensoir fumant ; puis les ministres avec les cierges allumés, et entre eux celui qui porte la croix ; puis les autres ministres ; enfin le prêtre qui va célébrer.",
+      "reference": "Présentation générale du Missel romain, n° 120",
+      "validation_note": "Ordre repéré par recherche en ligne (extrait en anglais) ; à confirmer sur le texte français officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-12",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "MAMAN DADJI exprime à Respo KESSE CHRIST sa préoccupation : son fils MASCO DADJI n’a pas porté la croix depuis longtemps. Quelle réponse reflète le mieux l’esprit du service ?",
+      "options": [
+        {
+          "label": "Il promet de donner la croix à MASCO DADJI à chaque messe, pour apaiser MAMAN DADJI et éviter toute discussion avec les autres familles",
+          "correct": false
+        },
+        {
+          "label": "Il ne répond pas et laisse la situation se régler d’elle-même avec le temps, sans en parler à personne ni à MASCO DADJI",
+          "correct": false
+        },
+        {
+          "label": "Il l’écoute avec respect, explique que les rôles tournent pour tous et que servir est un service, non un honneur, puis propose d’en parler avec le curé si besoin",
+          "correct": true
+        },
+        {
+          "label": "Il retire MASCO DADJI du groupe des servants pour éviter les conflits avec les autres familles et protéger l’ambiance du groupe",
+          "correct": false
+        }
+      ],
+      "explanation": "Servir à l’autel n’est pas une distinction personnelle. Un responsable écoute les familles avec respect, applique les mêmes règles à tous (rotation, formation, disponibilité) et, si besoin, associe le curé.",
+      "reference": null,
+      "validation_note": "Bonne pratique pastorale (non une règle universelle) : à valider par le curé.",
+      "local_adaptation": true
+    },
+    {
+      "id": "ROL-13",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Pendant la préparation d’une messe, MASCO DADJI suggère de remplacer le Credo par un chant qu’il aime beaucoup. Que répond Respo DJAMA CHRIST ?",
+      "options": [
+        {
+          "label": "Il accepte, car un chant que les jeunes aiment attire davantage de monde à la messe et la rend plus vivante pour toute la paroisse",
+          "correct": false
+        },
+        {
+          "label": "Il le remercie, puis explique que la liturgie est reçue de l’Église et que personne, même un prêtre, ne la modifie de sa propre initiative ; les choix prévus se préparent avec le prêtre",
+          "correct": true
+        },
+        {
+          "label": "Il lui conseille d’aller proposer lui-même le changement au prêtre pendant l’homélie, devant toute l’assemblée, pour que chacun en profite",
+          "correct": false
+        },
+        {
+          "label": "Il répond que les servants sont libres d’adapter la messe, puisque la liturgie appartient avant tout à la communauté locale qui la célèbre",
+          "correct": false
+        }
+      ],
+      "explanation": "Les textes et la structure de la messe sont donnés par l’Église. Personne, même prêtre, ne doit ajouter, retirer ou changer quoi que ce soit de sa propre initiative. Les choix laissés par les livres liturgiques (certains chants, par exemple) se préparent avec le prêtre.",
+      "reference": "Concile Vatican II, Sacrosanctum Concilium, n° 22 § 3",
+      "validation_note": "Citation de mémoire, très connue : à vérifier sur le texte officiel.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-14",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "En préparant l’autel, KESSE HANS constate qu’il ne reste plus de vin de messe. Il propose de verser une boisson sucrée de la sacristie. Que répond Respo KESSE CHRIST ?",
+      "options": [
+        {
+          "label": "« Non : seul du vin de raisin naturel et pur peut servir ; on prévient le prêtre qui décidera de la suite »",
+          "correct": true
+        },
+        {
+          "label": "« Oui, une boisson sucrée à base de raisin fera très bien l’affaire pour cette messe, personne ne verra la différence »",
+          "correct": false
+        },
+        {
+          "label": "« Oui, on peut utiliser de l’eau seule, puisque l’eau est déjà présente à l’autel avec le vin pour le mélange »",
+          "correct": false
+        },
+        {
+          "label": "« Oui, tout liquide de couleur rouge peut convenir, le plus important est l’intention de celui qui célèbre »",
+          "correct": false
+        }
+      ],
+      "explanation": "Pour l’Eucharistie, on utilise du pain de froment et du vin naturel tiré de la vigne, non altéré. On ne remplace pas par une autre boisson. On prévient le prêtre qui décide de la suite.",
+      "reference": "Code de droit canonique, can. 924 §§ 2-3",
+      "validation_note": "Canon cité de mémoire : à vérifier. Dispositions particulières sur le « moût » : à voir avec l’évêque.",
+      "local_adaptation": false
+    },
+    {
+      "id": "ROL-15",
+      "category": "role-servant",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "PAPA BASSOLE souhaite filmer son fils BASSOLE WILLIAMS pendant le service à l’autel et en parle à Respo OGOU VIANNEY. Que répond-il ?",
+      "options": [
+        {
+          "label": "Il répond oui, et recommande de filmer toute la messe de très près pour garder un beau souvenir de ce moment de service",
+          "correct": false
+        },
+        {
+          "label": "Il répond que c’est interdit partout et en toutes circonstances, sans autre explication et sans en parler au curé",
+          "correct": false
+        },
+        {
+          "label": "Il répond que cela ne regarde que les servants et qu’aucune autorisation n’est nécessaire pour filmer pendant la messe",
+          "correct": false
+        },
+        {
+          "label": "Il l’invite à s’adresser au curé, car les consignes de la paroisse et du diocèse encadrent photos et vidéos pendant la messe",
+          "correct": true
+        }
+      ],
+      "explanation": "Aucune règle universelle précise ne tranche tous les cas : photos et vidéos pendant la messe sont encadrées par le curé, selon les consignes locales, pour préserver le recueillement. Le responsable renvoie donc au curé.",
+      "reference": null,
+      "validation_note": "Question d’usage local : consigne de la paroisse et du diocèse à préciser.",
+      "local_adaptation": true
+    },
+    {
+      "id": "CUL-01",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Combien y a-t-il de sacrements dans l’Église catholique ?",
+      "options": [
+        {
+          "label": "Trois",
+          "correct": false
+        },
+        {
+          "label": "Sept",
+          "correct": true
+        },
+        {
+          "label": "Cinq",
+          "correct": false
+        },
+        {
+          "label": "Douze",
+          "correct": false
+        }
+      ],
+      "explanation": "Les sept sacrements sont : le baptême, la confirmation, l’eucharistie, la pénitence (réconciliation), l’onction des malades, l’ordre et le mariage.",
+      "reference": "Catéchisme de l’Église catholique, n° 1113",
+      "validation_note": "Numéro CEC cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-02",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "debutant",
+      "statement": "Qui est le chef visible de l’Église catholique ?",
+      "options": [
+        {
+          "label": "Le pape, évêque de Rome",
+          "correct": true
+        },
+        {
+          "label": "Le cardinal de la ville",
+          "correct": false
+        },
+        {
+          "label": "Le doyen de la paroisse",
+          "correct": false
+        },
+        {
+          "label": "Le président de la Conférence des évêques",
+          "correct": false
+        }
+      ],
+      "explanation": "Le pape, évêque de Rome et successeur de saint Pierre, est le chef visible de l’Église catholique.",
+      "reference": null,
+      "validation_note": "Contenu de démonstration : à valider par un responsable compétent (curé, responsable diocésain de la liturgie).",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-03",
+      "category": "culture-catholique",
+      "type": "true_false",
+      "difficulty": "debutant",
+      "statement": "Jésus a lui-même enseigné le Notre Père à ses disciples.",
+      "answer": true,
+      "explanation": "Les évangiles de Matthieu et de Luc rapportent que Jésus a appris à prier à ses disciples avec le Notre Père.",
+      "reference": "Mt 6,9-13 ; Lc 11,2-4",
+      "validation_note": "Références bibliques à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-04",
+      "category": "culture-catholique",
+      "type": "multiple",
+      "difficulty": "intermediaire",
+      "statement": "Quels sont les trois sacrements de l’initiation chrétienne ?",
+      "options": [
+        {
+          "label": "Le baptême",
+          "correct": true
+        },
+        {
+          "label": "La confirmation",
+          "correct": true
+        },
+        {
+          "label": "L’eucharistie",
+          "correct": true
+        },
+        {
+          "label": "Le mariage",
+          "correct": false
+        },
+        {
+          "label": "L’onction des malades",
+          "correct": false
+        }
+      ],
+      "explanation": "Le baptême, la confirmation et l’eucharistie sont les sacrements de l’initiation chrétienne : ils font entrer dans la vie du Christ et dans l’Église.",
+      "reference": "Catéchisme de l’Église catholique, n° 1212",
+      "validation_note": "Numéro CEC cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-05",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quelles sont les trois vertus théologales ?",
+      "options": [
+        {
+          "label": "La force, la justice et la prudence",
+          "correct": false
+        },
+        {
+          "label": "La foi, l’espérance et la charité",
+          "correct": true
+        },
+        {
+          "label": "L’humilité, l’obéissance et la patience",
+          "correct": false
+        },
+        {
+          "label": "La prière, le jeûne et l’aumône",
+          "correct": false
+        }
+      ],
+      "explanation": "La foi, l’espérance et la charité sont dites « théologales » parce qu’elles viennent de Dieu et conduisent à Dieu.",
+      "reference": "1 Co 13,13",
+      "validation_note": "Référence biblique à vérifier dans la traduction utilisée.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-06",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Quel jeune martyr romain est souvent proposé comme modèle et patron des servants de messe ?",
+      "options": [
+        {
+          "label": "Saint Tarcisius",
+          "correct": true
+        },
+        {
+          "label": "Saint Paul",
+          "correct": false
+        },
+        {
+          "label": "Saint Augustin",
+          "correct": false
+        },
+        {
+          "label": "Saint François d’Assise",
+          "correct": false
+        }
+      ],
+      "explanation": "Saint Tarcisius, jeune chrétien des premiers siècles, est la figure du servant qui protège l’Eucharistie. Il est souvent invoqué par les servants de messe.",
+      "reference": null,
+      "validation_note": "Patronage traditionnel (d’autres saints sont aussi invoqués) : à confirmer avec le diocèse.",
+      "local_adaptation": true
+    },
+    {
+      "id": "CUL-07",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "intermediaire",
+      "statement": "Saint Augustin, évêque d’Hippone et grand docteur de l’Église, était originaire de quel continent ?",
+      "options": [
+        {
+          "label": "L’Europe du Nord",
+          "correct": false
+        },
+        {
+          "label": "L’Asie",
+          "correct": false
+        },
+        {
+          "label": "L’Amérique",
+          "correct": false
+        },
+        {
+          "label": "L’Afrique",
+          "correct": true
+        }
+      ],
+      "explanation": "Saint Augustin (354-430) est né en Afrique du Nord, dans l’actuelle Algérie, et fut évêque d’Hippone. Ses écrits, comme les Confessions, ont profondément marqué l’Église.",
+      "reference": null,
+      "validation_note": "Repère historique : à confirmer par le formateur.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-08",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quel édifice de Côte d’Ivoire, consacré en 1990 par le pape Jean-Paul II, est l’un des plus grands lieux de culte chrétiens du monde ?",
+      "options": [
+        {
+          "label": "La basilique Notre-Dame d’Afrique d’Alger",
+          "correct": false
+        },
+        {
+          "label": "La basilique du Sacré-Cœur de Montmartre",
+          "correct": false
+        },
+        {
+          "label": "La basilique Notre-Dame de la Paix de Yamoussoukro",
+          "correct": true
+        },
+        {
+          "label": "La cathédrale de Cologne",
+          "correct": false
+        }
+      ],
+      "explanation": "La basilique Notre-Dame de la Paix de Yamoussoukro a été consacrée par Jean-Paul II le 10 septembre 1990.",
+      "reference": "Jean-Paul II, homélie de dédicace, Yamoussoukro, 10 septembre 1990 (vatican.va)",
+      "validation_note": "Fait confirmé par recherche en ligne ; à confirmer par un responsable local.",
+      "local_adaptation": true
+    },
+    {
+      "id": "CUL-09",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quel archevêque d’Abidjan est devenu en 1983 le premier cardinal ivoirien ?",
+      "options": [
+        {
+          "label": "Mgr Bernard Agré",
+          "correct": false
+        },
+        {
+          "label": "Mgr Bernard Yago",
+          "correct": true
+        },
+        {
+          "label": "Mgr Jean-Pierre Kutwa",
+          "correct": false
+        },
+        {
+          "label": "Mgr Joseph Spiteri",
+          "correct": false
+        }
+      ],
+      "explanation": "Mgr Bernard Yago, archevêque d’Abidjan de 1960 à 1994, a été créé cardinal par Jean-Paul II en 1983. D’autres cardinaux ivoiriens lui ont succédé, comme Mgr Agré (2001) et Mgr Kutwa (2014).",
+      "reference": "Pape Jean-Paul II, consistoire du 2 février 1983",
+      "validation_note": "Fait confirmé par recherche en ligne ; à confirmer par un responsable local.",
+      "local_adaptation": true
+    },
+    {
+      "id": "CUL-10",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "avance",
+      "statement": "Quel concile du XXᵉ siècle a lancé la grande réforme de la liturgie avec la constitution Sacrosanctum Concilium ?",
+      "options": [
+        {
+          "label": "Le concile Vatican II",
+          "correct": true
+        },
+        {
+          "label": "Le concile de Trente",
+          "correct": false
+        },
+        {
+          "label": "Le concile de Nicée",
+          "correct": false
+        },
+        {
+          "label": "Le concile Vatican I",
+          "correct": false
+        }
+      ],
+      "explanation": "Le concile Vatican II (1962-1965) a promulgué en 1963 la constitution sur la sainte liturgie, Sacrosanctum Concilium.",
+      "reference": "Concile Vatican II, constitution Sacrosanctum Concilium (4 décembre 1963)",
+      "validation_note": "Date citée de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-11",
+      "category": "culture-catholique",
+      "type": "multiple",
+      "difficulty": "avance",
+      "statement": "Quels adjectifs qualifient l’Église dans le Credo de Nicée-Constantinople ?",
+      "options": [
+        {
+          "label": "Éternelle",
+          "correct": false
+        },
+        {
+          "label": "Souveraine",
+          "correct": false
+        },
+        {
+          "label": "Apostolique",
+          "correct": true
+        },
+        {
+          "label": "Catholique",
+          "correct": true
+        },
+        {
+          "label": "Sainte",
+          "correct": true
+        },
+        {
+          "label": "Une",
+          "correct": true
+        }
+      ],
+      "explanation": "Dans le Credo, on confesse « l’Église une, sainte, catholique et apostolique » : ce sont les quatre notes (marques) de l’Église.",
+      "reference": "Catéchisme de l’Église catholique, n° 811",
+      "validation_note": "Numéro CEC cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-12",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "Lors d’une catéchèse, MASCO DADJI demande pourquoi l’on dit que l’Eucharistie est « source et sommet de toute la vie chrétienne ». Quelle réponse de Respo DJAMA CHRIST est exacte ?",
+      "options": [
+        {
+          "label": "Parce que c’est la prière la plus longue de la semaine, celle qui rassemble toutes les autres prières de l’Église en un seul temps",
+          "correct": false
+        },
+        {
+          "label": "Parce que le prêtre y parle plus que dans les autres sacrements de l’Église et qu’il y donne le plus long enseignement",
+          "correct": false
+        },
+        {
+          "label": "Parce que toute la vie chrétienne en découle et y conduit : dans l’Eucharistie, le Christ lui-même est présent et se donne",
+          "correct": true
+        },
+        {
+          "label": "Parce que c’est un simple symbole du repas de Jésus avec ses disciples, sans présence réelle du Christ dans le pain et le vin",
+          "correct": false
+        }
+      ],
+      "explanation": "L’Eucharistie est « source et sommet de toute la vie chrétienne » : tous les sacrements et les œuvres de l’Église s’y rattachent. Le Christ y est réellement présent, avec son Corps et son Sang.",
+      "reference": "Concile Vatican II, Lumen gentium, n° 11 ; Catéchisme de l’Église catholique, n° 1324",
+      "validation_note": "Références citées de mémoire : à vérifier.",
+      "local_adaptation": false
+    },
+    {
+      "id": "CUL-13",
+      "category": "culture-catholique",
+      "type": "single",
+      "difficulty": "expert",
+      "statement": "OGOU SWAGGY demande à Respo KESSE CHRIST ce que l’Église demande avant la communion à propos de la nourriture. Quelle réponse est exacte ?",
+      "options": [
+        {
+          "label": "Il faut jeûner de toute nourriture depuis la veille au soir pour pouvoir communier, comme l’Église le demandait autrefois à tous",
+          "correct": false
+        },
+        {
+          "label": "On s’abstient de toute nourriture et boisson au moins une heure avant la communion, à l’exception de l’eau et des médicaments",
+          "correct": true
+        },
+        {
+          "label": "Il n’y a aucune règle : on peut manger et boire à sa guise jusqu’au moment même où l’on s’avance pour la communion",
+          "correct": false
+        },
+        {
+          "label": "On doit s’abstenir de tout liquide, même de l’eau et des médicaments, pendant plusieurs heures avant de recevoir la communion",
+          "correct": false
+        }
+      ],
+      "explanation": "Le jeûne eucharistique est d’au moins une heure avant la communion, sans compter l’eau ni les médicaments. Des dispenses existent pour les personnes âgées ou malades.",
+      "reference": "Code de droit canonique, can. 919 § 1",
+      "validation_note": "Canon cité de mémoire : à vérifier.",
+      "local_adaptation": false
+    }
+  ]
+}

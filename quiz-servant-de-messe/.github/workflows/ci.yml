@@ -1,0 +1,23 @@
+# Vérifications automatiques à chaque envoi de code.
+# Ce fichier suppose que le dossier « quiz-servant-de-messe » est la RACINE de son propre dépôt GitHub.
+# S'il reste dans un sous-dossier d'un autre dépôt, déplacez-le dans « .github/workflows/ » à la racine
+# de ce dépôt et ajoutez, sous « defaults: run: », « working-directory: quiz-servant-de-messe ».
+name: Vérifications
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # contenu + types + lint + tests unitaires + tests SQL (PostgreSQL en mémoire, sans compte Supabase)
+      - run: npm run check
+      - run: npm run build

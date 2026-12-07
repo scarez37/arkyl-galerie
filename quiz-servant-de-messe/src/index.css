@@ -1,0 +1,226 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", ui-serif, Georgia, "Times New Roman", serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Bleu nuit */
+  --color-night-50: #eef1f9;
+  --color-night-100: #dbe1f1;
+  --color-night-200: #b8c3e2;
+  --color-night-300: #8a9bcd;
+  --color-night-400: #5b72b3;
+  --color-night-500: #3d5596;
+  --color-night-600: #2c4079;
+  --color-night-700: #22325f;
+  --color-night-800: #182448;
+  --color-night-900: #0f1a38;
+  --color-night-950: #0a1229;
+  /* Or */
+  --color-gold-50: #fbf6e8;
+  --color-gold-100: #f5ebcb;
+  --color-gold-200: #ecd89d;
+  --color-gold-300: #e0c070;
+  --color-gold-400: #d4aa4d;
+  --color-gold-500: #c4953a;
+  --color-gold-600: #a47a2c;
+  --color-gold-700: #835f24;
+  --color-gold-800: #6a4c20;
+  --color-gold-900: #583f1e;
+  /* Bordeaux */
+  --color-wine-50: #fbeff1;
+  --color-wine-100: #f6dbe0;
+  --color-wine-200: #ecb7c1;
+  --color-wine-300: #df8898;
+  --color-wine-400: #cc5870;
+  --color-wine-500: #b03652;
+  --color-wine-600: #8f2640;
+  --color-wine-700: #741f35;
+  --color-wine-800: #5f1c2f;
+  --color-wine-900: #4f1a2b;
+  /* Fonds */
+  --color-ivory: #fbf8f1;
+  --color-parchment: #f4eee0;
+
+  --shadow-card: 0 1px 2px rgb(15 26 56 / 0.06), 0 8px 24px -12px rgb(15 26 56 / 0.18);
+  --shadow-lift: 0 2px 4px rgb(15 26 56 / 0.08), 0 18px 40px -16px rgb(15 26 56 / 0.35);
+
+  --animate-fade-up: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 0.4s ease-out both;
+  --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-shake: shake 0.4s ease-in-out both;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-flicker: flicker 2.4s ease-in-out infinite;
+  --animate-sheen: sheen 3.6s ease-in-out infinite;
+  --animate-glow: glow 3.2s ease-in-out infinite;
+  --animate-slow-zoom: slow-zoom 28s ease-in-out infinite alternate;
+  --animate-rise: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes sheen {
+    0%, 55% { transform: translateX(-130%) skewX(-18deg); }
+    100% { transform: translateX(260%) skewX(-18deg); }
+  }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 0 0 rgb(212 170 77 / 0.0), 0 10px 30px -10px rgb(212 170 77 / 0.45); }
+    50% { box-shadow: 0 0 0 6px rgb(212 170 77 / 0.14), 0 14px 38px -10px rgb(212 170 77 / 0.6); }
+  }
+  @keyframes slow-zoom {
+    from { transform: scale(1.02); }
+    to { transform: scale(1.09); }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(26px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes flicker {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    45% { opacity: 0.85; transform: scale(0.97) translateY(1px); }
+    70% { opacity: 1; transform: scale(1.03); }
+  }
+}
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-ivory);
+    color: var(--color-night-900);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; }
+  /* Chiffres alignés sur la ligne (Cormorant utilise par défaut des chiffres elzéviriens peu lisibles pour un score) */
+  h1, h2, h3, .font-display { font-feature-settings: "lnum" 1; }
+  :focus-visible {
+    outline: 3px solid var(--color-gold-500);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  ::selection { background: var(--color-gold-200); color: var(--color-night-950); }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Fond de héros : croix en filigrane, halos or et bordeaux discrets, dégradé bleu nuit */
+  .hero-bg {
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cpath d='M28 18v20M21 25h14' stroke='%23d4aa4d' stroke-opacity='.10' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"),
+      radial-gradient(60rem 28rem at 85% -10%, rgb(196 149 58 / 0.22), transparent 60%),
+      radial-gradient(40rem 24rem at -10% 110%, rgb(143 38 64 / 0.22), transparent 60%),
+      linear-gradient(160deg, var(--color-night-950), var(--color-night-800));
+  }
+  .gold-text {
+    background: linear-gradient(120deg, var(--color-gold-300), var(--color-gold-500) 45%, var(--color-gold-200));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .card-surface {
+    background: #fff;
+    border: 1px solid rgb(15 26 56 / 0.08);
+    border-radius: 1rem;
+    box-shadow: var(--shadow-card);
+  }
+
+  /* ── Univers « jeu » : sections sombres, verre dépoli, grille de points ───────── */
+  .section-night {
+    position: relative;
+    isolation: isolate;
+    color: #fff;
+    background:
+      radial-gradient(48rem 24rem at 12% -8%, rgb(196 149 58 / 0.18), transparent 60%),
+      radial-gradient(40rem 22rem at 100% 100%, rgb(143 38 64 / 0.26), transparent 62%),
+      linear-gradient(170deg, var(--color-night-950), var(--color-night-800));
+  }
+  .section-night::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    opacity: 0.55;
+    background-image: radial-gradient(rgb(212 170 77 / 0.22) 1px, transparent 1.2px);
+    background-size: 26px 26px;
+    mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+  }
+  .section-ivory {
+    background:
+      radial-gradient(40rem 18rem at 90% 0%, rgb(212 170 77 / 0.10), transparent 62%),
+      radial-gradient(36rem 18rem at 0% 100%, rgb(143 38 64 / 0.06), transparent 62%),
+      var(--color-parchment);
+  }
+  .glass {
+    background: linear-gradient(160deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.03));
+    border: 1px solid rgb(255 255 255 / 0.12);
+    border-radius: 1.1rem;
+    box-shadow: 0 10px 40px -18px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.08);
+    backdrop-filter: blur(10px);
+  }
+  .card-lift {
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.25s ease;
+  }
+  .card-lift:hover { transform: translateY(-6px); box-shadow: var(--shadow-lift); border-color: var(--color-gold-400); }
+  .shine { position: relative; overflow: hidden; }
+  .shine::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 40%;
+    background: linear-gradient(100deg, transparent, rgb(255 255 255 / 0.5), transparent);
+    animation: sheen 3.6s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .ornament {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    color: var(--color-gold-500);
+  }
+  .ornament::before, .ornament::after {
+    content: "";
+    height: 1px;
+    flex: 1;
+    background: linear-gradient(90deg, transparent, currentColor);
+    opacity: 0.55;
+  }
+  .ornament::after { transform: scaleX(-1); }
+  .xp-bar {
+    background: linear-gradient(90deg, var(--color-gold-500), var(--color-gold-300) 60%, #fff3c7);
+    box-shadow: 0 0 14px rgb(212 170 77 / 0.55);
+  }
+  /* Apparition au défilement (désactivée si l'utilisateur réduit les animations) */
+  .reveal { opacity: 0; transform: translateY(22px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
+  .reveal.is-visible { opacity: 1; transform: none; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}

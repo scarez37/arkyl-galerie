@@ -225,11 +225,23 @@ function arkylPushToKeys(PDO $db, array $keys, string $title, string $body, stri
     if (!$keys) {
         return 0;
     }
+    return arkylPushWhere($db, 'user_keys && CAST(:k AS text[])', [':k' => arkylPgTextArray($keys)], $title, $body, $url, $tag);
+}
+
+/** Littéral PostgreSQL text[] à partir d'une liste de chaînes. */
+function arkylPgTextArray(array $values): string {
+    return '{' . implode(',', array_map(fn($k) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], (string) $k) . '"', $values)) . '}';
+}
+
+/**
+ * Envoie une notification aux appareils choisis par une condition SQL écrite dans le code
+ * (jamais par l'utilisateur), ex. 'TRUE' = tous les appareils abonnés. Retourne le nombre d'appareils atteints.
+ */
+function arkylPushWhere(PDO $db, string $where, array $params, string $title, string $body, string $url = '/', string $tag = ''): int {
     try {
         arkylPushEnsureTables($db);
-        $lit = '{' . implode(',', array_map(fn($k) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], $k) . '"', $keys)) . '}';
-        $st = $db->prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_keys && CAST(:k AS text[])');
-        $st->execute([':k' => $lit]);
+        $st = $db->prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE ' . $where);
+        $st->execute($params);
         $message = [
             'title' => mb_substr($title, 0, 120),
             'body'  => mb_substr($body, 0, 400),

@@ -6855,3 +6855,102 @@
             border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 14px; padding: 10px 14px;
             font-size: 13.5px; line-height: 1.4; text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
         }
+
+        /* ============ CLOCHE : origine de chaque message ============ */
+        .notif-source { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 2px 0 8px; }
+        .notif-source ~ .notif-source { margin-top: 16px; }
+        .notif-source-chip { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; letter-spacing: 0.2px; white-space: nowrap; }
+        .notif-source-team { background: #d4af37; color: #1a1a1a; }
+        .notif-source-account { background: rgba(255, 255, 255, 0.9); color: #5a3a22; }
+        .notif-source-device { background: rgba(0, 0, 0, 0.35); color: #fff; }
+        .notif-source-hint { font-size: 11.5px; opacity: 0.85; }
+        .notif-item-team.unread { border-left-color: #d4af37; }
+
+        /* Détail d'un message (même fenêtre que le guide d'installation) */
+        .arkyl-msg-from { display: inline-block; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; margin: 0 auto 12px; }
+        .arkyl-msg-detail .arkyl-install-card { text-align: center; }
+        .arkyl-msg-from-team { background: #d4af37; color: #241c17; }
+        .arkyl-msg-from-account { background: rgba(255, 255, 255, 0.12); color: #fff; }
+        .arkyl-msg-date { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); margin-bottom: 14px; }
+        .arkyl-msg-body {
+            text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.55;
+            background: rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 14px; color: rgba(255, 255, 255, 0.92);
+        }
+
+        /* ============ ADMIN : ENVOYER UN MESSAGE ============ */
+        .amsg-root { max-width: 760px; margin: 0 auto; padding: 0 0 60px; display: flex; flex-direction: column; gap: 20px; }
+        .amsg-card {
+            background: rgba(31, 24, 19, 0.9); color: #f5efe6; border: 1px solid rgba(212, 175, 55, 0.35);
+            border-radius: 18px; padding: 20px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+        }
+        .amsg-h { margin: 0 0 14px; font-size: 19px; color: #fff; text-shadow: none; }
+        .amsg-label { display: block; margin: 16px 0 8px; font-size: 13.5px; font-weight: 700; color: #f1d27a; }
+        .amsg-muted { color: rgba(255, 255, 255, 0.6); font-size: 13px; }
+        .amsg-input {
+            width: 100%; box-sizing: border-box; background: rgba(255, 255, 255, 0.08); color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 15px;
+        }
+        .amsg-input:focus { outline: none; border-color: #d4af37; box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2); }
+        select.amsg-input option { color: #1a1a1a; }
+        textarea.amsg-input { resize: vertical; min-height: 110px; line-height: 1.5; }
+        .amsg-count { text-align: right; font-size: 12px; color: rgba(255, 255, 255, 0.5); margin-top: 4px; }
+        .amsg-aud { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .amsg-aud-opt {
+            display: flex; flex-direction: column; gap: 3px; padding: 12px; border-radius: 14px; cursor: pointer;
+            background: rgba(255, 255, 255, 0.06); border: 2px solid transparent; position: relative;
+        }
+        .amsg-aud-opt input { position: absolute; opacity: 0; pointer-events: none; }
+        .amsg-aud-opt:has(input:checked) { border-color: #d4af37; background: rgba(212, 175, 55, 0.14); }
+        .amsg-aud-opt:has(input:focus-visible) { box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.35); }
+        .amsg-aud-t { font-weight: 700; font-size: 14.5px; color: #fff; }
+        .amsg-aud-d { font-size: 12px; color: rgba(255, 255, 255, 0.65); }
+        .amsg-picker { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.25); }
+        .amsg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+        .amsg-chips:empty { display: none; }
+        .amsg-chip {
+            display: inline-flex; align-items: center; gap: 4px; background: #d4af37; color: #241c17;
+            font-size: 13px; font-weight: 600; padding: 4px 4px 4px 10px; border-radius: 999px;
+        }
+        .amsg-chip button { border: none; background: rgba(0, 0, 0, 0.15); color: inherit; width: 22px; height: 22px; border-radius: 50%; cursor: pointer; font-size: 15px; line-height: 1; }
+        .amsg-people { margin-top: 10px; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        .amsg-person { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; cursor: pointer; }
+        .amsg-person:hover { background: rgba(255, 255, 255, 0.06); }
+        .amsg-person input { width: 20px; height: 20px; accent-color: #d4af37; flex-shrink: 0; }
+        .amsg-person-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+        .amsg-person-name { font-weight: 600; color: #fff; }
+        .amsg-person-mail { font-size: 12px; color: rgba(255, 255, 255, 0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .amsg-role { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); color: #fff; flex-shrink: 0; }
+        .amsg-role-artist { background: rgba(196, 106, 75, 0.35); }
+        .amsg-role-admin { background: rgba(212, 175, 55, 0.35); }
+        .amsg-check { display: flex; gap: 10px; align-items: flex-start; margin: 16px 0 0; font-size: 14px; cursor: pointer; line-height: 1.4; }
+        .amsg-check input { width: 20px; height: 20px; accent-color: #d4af37; flex-shrink: 0; margin: 0; }
+        .amsg-preview { background: rgba(255, 255, 255, 0.12); border-left: 4px solid #d4af37; border-radius: 12px; padding: 12px 14px; }
+        .amsg-preview-chip { display: inline-block; background: #d4af37; color: #1a1a1a; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; margin-bottom: 6px; }
+        .amsg-preview-title { font-weight: 700; color: #fff; }
+        .amsg-preview-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: rgba(255, 255, 255, 0.85); margin-top: 4px; line-height: 1.5; }
+        .amsg-preview-btn { display: inline-block; margin-top: 10px; background: #c46a4b; color: #fff; font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 10px; }
+        .amsg-send {
+            width: 100%; margin-top: 18px; padding: 15px; border: none; border-radius: 14px; cursor: pointer;
+            background: linear-gradient(135deg, #c46a4b, #8b3a20); color: #fff; font: inherit; font-size: 16px; font-weight: 700;
+        }
+        .amsg-send:disabled { opacity: 0.45; cursor: not-allowed; }
+        .amsg-sent { padding: 14px 0; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+        .amsg-sent:first-child { border-top: none; padding-top: 0; }
+        .amsg-sent-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+        .amsg-sent-aud { color: #f1d27a; font-weight: 600; }
+        .amsg-sent-date { color: rgba(255, 255, 255, 0.55); }
+        .amsg-sent-title { font-weight: 700; color: #fff; margin-top: 6px; }
+        .amsg-sent-body {
+            font-size: 14px; color: rgba(255, 255, 255, 0.8); margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere;
+            display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .amsg-sent-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+        .amsg-sent-stats { font-size: 12.5px; color: rgba(255, 255, 255, 0.6); }
+        .amsg-sent-del {
+            background: transparent; border: 1px solid rgba(255, 107, 107, 0.5); color: #ff8a8a;
+            border-radius: 10px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+        }
+        @media (max-width: 520px) {
+            .amsg-card { padding: 16px; border-radius: 16px; }
+            .amsg-root { padding-left: 4px; padding-right: 4px; }
+        }

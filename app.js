@@ -405,7 +405,7 @@ function safeUrl(value) {
             if (!ouvrir) return;
             try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* ignoré */ }
             // Venu d'une notification ou d'un raccourci de l'icône : on passe l'écran d'accueil animé
-            if (['oeuvre', 'artistes', 'bolia', 'commandes'].indexOf(ouvrir) !== -1) {
+            if (['oeuvre', 'artistes', 'bolia', 'commandes', 'message'].indexOf(ouvrir) !== -1) {
                 const intro = document.getElementById('intro-page');
                 const main = document.getElementById('main-content');
                 if (intro) intro.style.display = 'none';
@@ -418,6 +418,14 @@ function safeUrl(value) {
                     if (ouvrir === 'oeuvre' && id) viewProductDetailFromAPI(id);
                     else navigateTo(ouvrir === 'bolia' ? 'bolia' : 'myArtists');
                 }, 1500));
+                return;
+            }
+            // Message de l'équipe ARKYL (notification envoyée par l'administrateur)
+            if (ouvrir === 'message') {
+                const id = parseInt(params.get('id') || '0', 10);
+                window.addEventListener('load', () => setTimeout(() => {
+                    if (window.ArkylMessages && id) window.ArkylMessages.openById(id);
+                }, 1200));
                 return;
             }
             if (ouvrir !== 'commandes') return;
@@ -1059,11 +1067,13 @@ function safeUrl(value) {
         // FIX Bug 3: window.notifications évite le TDZ quand updateBadges est appelé avant initialisation
         if (!window._notificationsInit) {
             window._notificationsInit = true;
-            window.notifications = safeStorage.get('arkyl_notifications', [
-            { id: 1, title: 'Bienvenue!', text: 'Découvrez nos nouvelles œuvres d\'art', time: 'Il y a 2h', unread: true },
-            { id: 2, title: 'Promotion', text: '-20% sur toutes les sculptures cette semaine', time: 'Il y a 5h', unread: true },
-            { id: 3, title: 'Nouvel artiste', text: 'Kofi Mensah a ajouté de nouvelles peintures', time: 'Hier', unread: false }
-            ]);
+            // Plus de faux messages de démonstration (« Bienvenue! », « Promotion -20% », « Kofi Mensah ») :
+            // ils s'affichaient chez chaque nouveau visiteur sans que personne ne les ait envoyés.
+            // On les retire aussi des téléphones qui les avaient déjà enregistrés.
+            const _demoNotifs = { 1: 'Bienvenue!', 2: 'Promotion', 3: 'Nouvel artiste' };
+            const _storedNotifs = safeStorage.get('arkyl_notifications', []);
+            window.notifications = (Array.isArray(_storedNotifs) ? _storedNotifs : []).filter(n => !(n && _demoNotifs[n.id] === n.title));
+            if (Array.isArray(_storedNotifs) && window.notifications.length !== _storedNotifs.length) safeStorage.set('arkyl_notifications', window.notifications);
         }
         var notifications = window.notifications;
 
@@ -1626,6 +1636,7 @@ function safeUrl(value) {
         }
 
         function updateAuthUI() {
+            if (window.ArkylMessages) setTimeout(() => window.ArkylMessages.refresh(), 300);   // messages du compte connecté
             const loginBtn = document.getElementById('googleLoginBtn');
             const profileBtn = document.getElementById('userProfileBtn');
             const userAvatar = document.getElementById('userAvatar');
@@ -1718,6 +1729,7 @@ function safeUrl(value) {
                         adminMenuBtn.style.display = 'none';
                         adminNewsMenuBtn.style.display = 'none';
                         if (adminOrdersMenuBtn) adminOrdersMenuBtn.style.display = 'none';
+                        const m1 = document.getElementById('adminMessagesMenuBtn'); if (m1) m1.style.display = 'none';
                         const t1 = document.getElementById('adminTresoMenuBtn'); if (t1) t1.style.display = 'none';
                         backToClientBtn.style.display = 'flex';
                         floatingGalleryBtn.classList.add('show');
@@ -1726,6 +1738,7 @@ function safeUrl(value) {
                         adminMenuBtn.style.display = 'flex';
                         adminNewsMenuBtn.style.display = 'flex';
                         if (adminOrdersMenuBtn) adminOrdersMenuBtn.style.display = 'flex';
+                        const m2 = document.getElementById('adminMessagesMenuBtn'); if (m2) m2.style.display = 'flex';
                         const t2 = document.getElementById('adminTresoMenuBtn'); if (t2) t2.style.display = 'flex';
                         backToClientBtn.style.display = 'none';
                         floatingGalleryBtn.classList.remove('show');
@@ -1735,6 +1748,7 @@ function safeUrl(value) {
                     adminMenuBtn.style.display = 'none';
                     adminNewsMenuBtn.style.display = 'none';
                     if (adminOrdersMenuBtn) adminOrdersMenuBtn.style.display = 'none';
+                    const m3 = document.getElementById('adminMessagesMenuBtn'); if (m3) m3.style.display = 'none';
                     backToClientBtn.style.display = 'none';
                     floatingGalleryBtn.classList.remove('show');
                 }
@@ -1860,6 +1874,15 @@ function safeUrl(value) {
             document.getElementById('userMenuDropdown').classList.remove('show');
             navigateTo('adminNews');
             renderNewsList();
+        }
+
+        function goToAdminMessages() {
+            document.getElementById('userMenuDropdown').classList.remove('show');
+            if (!currentUser || !currentUser.isAdmin) {
+                showToast('⚠️ Accès réservé aux administrateurs');
+                return;
+            }
+            navigateTo('adminMessages');
         }
 
         // ==================== ADMIN MANAGEMENT FUNCTIONS ====================
@@ -2925,6 +2948,7 @@ function safeUrl(value) {
             }
             else if (page === 'myArtists') renderMyArtistsPage();
             else if (page === 'bolia' && typeof renderBoliaPage === 'function') renderBoliaPage();
+            else if (page === 'adminMessages' && window.ArkylAdminMessages) window.ArkylAdminMessages.render();
             
             // Historique de navigation (fusionné ici, plus besoin du wrapper)
             if (typeof updateNavigationHistory === 'function') updateNavigationHistory(page);
@@ -6770,6 +6794,7 @@ function safeUrl(value) {
             const panel = document.getElementById('notificationsPanel');
             panel.classList.toggle('show');
             renderNotifications();
+            if (panel.classList.contains('show') && window.ArkylMessages) window.ArkylMessages.refresh();
         }
 
         // Fermer les notifications en cliquant ailleurs
@@ -6783,12 +6808,15 @@ function safeUrl(value) {
 
         function renderNotifications() {
             const container = document.getElementById('notificationsList');
-            if (notifications.length === 0) {
+            if (!container) return;
+            const M = window.ArkylMessages;
+            const serverHtml = M ? M.renderBellSections() : '';
+            if (notifications.length === 0 && !serverHtml) {
                 container.innerHTML = '<p style="text-align:center;opacity:0.7;">Aucune notification</p>';
                 return;
             }
 
-            container.innerHTML = notifications.map(notif => {
+            const localHtml = notifications.map(notif => {
                 // Ajouter une mini-image si disponible
                 const miniImage = notif.packageImage ? `
                     <div style="width: 50px; height: 50px; border-radius: 8px; overflow: hidden; margin-right: 12px; flex-shrink: 0;">
@@ -6801,18 +6829,24 @@ function safeUrl(value) {
                 
                 return `
                 <div class="notif-item ${notif.unread ? 'unread' : ''}" 
-                     ${notif.type ? `data-type="${notif.type}"` : ''} 
-                     onclick="openNotificationDetail(${notif.id})"
+                     ${notif.type ? `data-type="${escapeHtml(String(notif.type))}"` : ''} 
+                     onclick="openNotificationDetail(${Number(notif.id)})"
                      style="display: flex; align-items: center;">
                     ${miniImage}
                     <div style="flex: 1; min-width: 0;">
                         <div class="notif-title">${escapeHtml(notif.title)}</div>
                         <div class="notif-text" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(notif.text)}</div>
-                        <div class="notif-time">${notif.time}</div>
+                        <div class="notif-time">${escapeHtml(String(notif.time || ''))}</div>
                     </div>
                 </div>
             `;
             }).join('');
+
+            // Chaque groupe indique clairement d'où viennent les messages
+            container.innerHTML = serverHtml + (localHtml
+                ? '<div class="notif-source"><span class="notif-source-chip notif-source-device">📱 Sur cet appareil</span>'
+                  + '<span class="notif-source-hint">Vos actions sur ARKYL (favoris, panier…)</span></div>' + localHtml
+                : '');
         }
 
         function markAsRead(id) {
@@ -6824,22 +6858,24 @@ function safeUrl(value) {
         }
 
         function markAllAsRead() {
-            if (notifications.length === 0) {
+            if (notifications.length === 0 && !(window.ArkylMessages && window.ArkylMessages.count())) {
                 showToast('📭 Aucune notification à marquer');
                 return;
             }
             
-            const unreadCount = notifications.filter(n => n.unread).length;
+            const M = window.ArkylMessages;
+            const unreadCount = notifications.filter(n => n.unread).length + (M ? M.unreadCount() : 0);
             
             if (unreadCount === 0) {
                 showToast('✓ Toutes les notifications sont déjà lues');
                 return;
             }
             
-            // Marquer toutes les notifications comme lues
+            // Marquer toutes les notifications comme lues (sur cet appareil + messages ARKYL du serveur)
             notifications.forEach(notif => {
                 notif.unread = false;
             });
+            if (M) M.markAllRead();
             
             safeStorage.set('arkyl_notifications', notifications);
             renderNotifications();
@@ -9753,10 +9789,10 @@ function safeUrl(value) {
         });
 
         function updateBadges() {
-            const notifCount = notifications.filter(n => n.unread).length;
+            const notifCount = notifications.filter(n => n.unread).length + (window.ArkylMessages ? window.ArkylMessages.unreadCount() : 0);
             const notifBadge = document.getElementById('notifBadge');
             if (notifBadge) {
-                notifBadge.textContent = notifCount;
+                notifBadge.textContent = notifCount > 99 ? '99+' : notifCount;
                 notifBadge.style.display = notifCount > 0 ? 'block' : 'none';
             }
 
@@ -10174,7 +10210,7 @@ function safeUrl(value) {
         }
 
         function updateNotifBadge(count) {
-            const badge = document.getElementById('notifBadge');
+            const badge = document.querySelector('#notifBell #notifBadge');
             if (!badge) return;
             if (count > 0) {
                 badge.textContent = count > 99 ? '99+' : count;
@@ -11771,6 +11807,7 @@ function safeUrl(value) {
             const shown = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none';
             const tryClose = (cond, fn) => { if (!cond) return false; try { fn(); } catch (e) { /* ignoré */ } return true; };
             if (tryClose($('arkylInstallGuide'), () => window.ArkylInstall.closeGuide())) return true;
+            if (tryClose($('arkylMessageDetail'), () => window.ArkylMessages.closeDetail())) return true;
             if (tryClose(shown($('boliaAdminModal')), () => boliaCloseAdmin())) return true;
             if (tryClose(shown($('boliaLightbox')), () => boliaCloseLightbox())) return true;
             if (tryClose($('arkylNewsLightbox'), () => closeNewsLightbox())) return true;
@@ -11845,6 +11882,7 @@ function safeUrl(value) {
                 else if (page === 'cart') renderCart();
                 else if (page === 'myArtists' && typeof renderMyArtistsPage === 'function') renderMyArtistsPage();
                 else if (page === 'bolia' && typeof renderBoliaPage === 'function') renderBoliaPage();
+                else if (page === 'adminMessages' && window.ArkylAdminMessages) window.ArkylAdminMessages.render();
                 
                 window.scrollTo(0, 0);
             }
@@ -14864,4 +14902,477 @@ function safeUrl(value) {
                     btn.textContent = 'Publier dans BOLIA';
                 }
             };
+        })();
+
+        // ======================== MESSAGES DE L'ÉQUIPE ARKYL (cloche 🔔) ========================
+        // Seul l'administrateur écrit ces messages (api_messages.php). Dans la cloche, chaque groupe dit d'où il vient :
+        //   📣 Équipe ARKYL (messages de l'administrateur) · 👤 Votre compte (avis automatiques : commandes, artistes suivis)
+        //   · 📱 Sur cet appareil (vos actions : favoris, panier…).
+        window.ArkylMessages = (function () {
+            var API = '/api_messages.php';
+            var READ_KEY = 'arkyl_msg_read';   // messages lus sur cet appareil (indispensable aux visiteurs non connectés)
+            var LINKS = {
+                galerie: 'Voir la galerie', bolia: 'Voir la Galerie BOLIA',
+                commandes: 'Voir mes commandes', artistes: 'Voir mes artistes'
+            };
+            var st = { messages: [], account: [], who: null, loadedOnce: false };
+            var lastFetch = 0, inflight = null;
+
+            function $(id) { return document.getElementById(id); }
+            function who() {
+                try { return (typeof currentUser !== 'undefined' && currentUser) ? String(currentUser.id || currentUser.googleId || currentUser.email || 'compte') : ''; }
+                catch (e) { return ''; }
+            }
+            function localRead() { try { var a = JSON.parse(localStorage.getItem(READ_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+            function rememberRead(ids) {
+                try {
+                    var a = localRead();
+                    ids.forEach(function (id) { if (a.indexOf(id) === -1) a.push(id); });
+                    localStorage.setItem(READ_KEY, JSON.stringify(a.slice(-300)));
+                } catch (e) { /* stockage indisponible */ }
+            }
+            function parseDate(s) {
+                if (!s) return null;
+                // « 2026-12-07 14:05:10.123456+00 » (PostgreSQL) → format ISO compris par Safari
+                var iso = String(s).trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d{2})$/, '$1:00');
+                var d = new Date(iso);
+                return isNaN(d.getTime()) ? null : d;
+            }
+            function timeAgo(s) {
+                var d = parseDate(s);
+                if (!d) return '';
+                var min = Math.floor((Date.now() - d.getTime()) / 60000);
+                if (min < 1) return 'À l\'instant';
+                if (min < 60) return 'Il y a ' + min + ' min';
+                var h = Math.floor(min / 60);
+                if (h < 24) return 'Il y a ' + h + ' h';
+                var j = Math.floor(h / 24);
+                if (j === 1) return 'Hier';
+                if (j < 7) return 'Il y a ' + j + ' jours';
+                return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+            }
+            function fullDate(s) {
+                var d = parseDate(s);
+                if (!d) return '';
+                return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+                    + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+            }
+
+            function unreadCount() {
+                return st.messages.filter(function (m) { return !m.is_read; }).length
+                     + st.account.filter(function (n) { return !n.is_read; }).length;
+            }
+            function count() { return st.messages.length + st.account.length; }
+
+            function updateUI() {
+                if (typeof updateBadges === 'function') updateBadges();
+                var panel = $('notificationsPanel');
+                if (panel && panel.classList.contains('show') && typeof renderNotifications === 'function') renderNotifications();
+            }
+
+            function refresh(force) {
+                var id = who();
+                if (id !== st.who) { st.messages = []; st.account = []; st.who = id; st.loadedOnce = false; force = true; }
+                if (!force && (inflight || Date.now() - lastFetch < 3000)) return inflight || Promise.resolve();
+                lastFetch = Date.now();
+                var p = fetch(API + '?action=inbox&t=' + lastFetch, { cache: 'no-store' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.success || who() !== id) return;
+                        var known = st.messages.map(function (m) { return m.id; });
+                        var read = localRead();
+                        st.messages = (d.messages || []).map(function (m) {
+                            m.is_read = !!m.is_read || read.indexOf(m.id) !== -1;
+                            return m;
+                        });
+                        st.account = d.account || [];
+                        // Nouveau message de l'équipe pendant que l'appli est ouverte : petit avis à l'écran
+                        var fresh = st.messages.filter(function (m) { return !m.is_read && known.indexOf(m.id) === -1; });
+                        if (st.loadedOnce && fresh.length && typeof showToast === 'function') showToast('📣 Message d\'ARKYL : ' + fresh[0].title);
+                        st.loadedOnce = true;
+                        updateUI();
+                    })
+                    .catch(function () { /* hors connexion : on garde ce qu'on a */ })
+                    .then(function () { if (inflight === p) inflight = null; });
+                inflight = p;
+                return p;
+            }
+
+            function item(kind, n, title, text, date, cls) {
+                return '<div class="notif-item notif-item-' + cls + (n.is_read ? '' : ' unread') + '" role="button" tabindex="0"'
+                    + ' onclick="ArkylMessages.open(\'' + kind + '\',' + Number(n.id) + ')">'
+                    + '<div class="notif-title">' + escapeHtml(title || '') + '</div>'
+                    + '<div class="notif-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(text || '') + '</div>'
+                    + '<div class="notif-time">' + escapeHtml(timeAgo(date)) + '</div></div>';
+            }
+            function source(chipCls, chip, hint) {
+                return '<div class="notif-source"><span class="notif-source-chip ' + chipCls + '">' + chip + '</span>'
+                    + '<span class="notif-source-hint">' + hint + '</span></div>';
+            }
+            function renderBellSections() {
+                var html = '';
+                if (st.messages.length) {
+                    html += source('notif-source-team', '📣 Équipe ARKYL', 'Messages de l\'administrateur');
+                    html += st.messages.map(function (m) { return item('m', m, m.title, m.body, m.created_at, 'team'); }).join('');
+                }
+                if (st.account.length) {
+                    html += source('notif-source-account', '👤 Votre compte', 'Avis automatiques : commandes, artistes suivis');
+                    html += st.account.map(function (n) { return item('a', n, n.title, n.message, n.created_at, 'account'); }).join('');
+                }
+                return html;
+            }
+
+            function post(body) {
+                if (!who()) return Promise.resolve();
+                return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+                    .catch(function () { /* réessayé au prochain chargement */ });
+            }
+            function markRead(kind, id) {
+                var list = kind === 'm' ? st.messages : st.account;
+                var n = list.find(function (x) { return x.id === id; });
+                if (!n || n.is_read) return;
+                n.is_read = true;
+                if (kind === 'm') rememberRead([id]);
+                post(kind === 'm' ? { action: 'mark_read', message_ids: [id] } : { action: 'mark_read', account_ids: [id] });
+                updateUI();
+            }
+            function markAllRead() {
+                var unread = unreadCount();
+                st.messages.forEach(function (m) { m.is_read = true; });
+                st.account.forEach(function (n) { n.is_read = true; });
+                rememberRead(st.messages.map(function (m) { return m.id; }));
+                if (unread) post({ action: 'mark_read', all: true });
+                updateUI();
+            }
+
+            function goTo(link) {
+                closeDetail();
+                if (link === 'bolia') return navigateTo('bolia');
+                if (link === 'artistes') return navigateTo('myArtists');
+                if (link === 'commandes') {
+                    if (!currentUser) return showToast('🔐 Connectez-vous pour voir vos commandes.');
+                    if (currentUser.isAdmin) return navigateTo('adminOrders');
+                    if (currentUser.isArtist && typeof goToArtistSpace === 'function') {
+                        return Promise.resolve(goToArtistSpace()).then(function () { setTimeout(function () { showArtistSection('sales'); }, 500); });
+                    }
+                    return navigateTo('orders');
+                }
+                navigateTo('home');
+            }
+
+            function closeDetail() { var el = $('arkylMessageDetail'); if (el) el.remove(); }
+
+            function showDetail(kind, n) {
+                closeDetail();
+                var team = kind === 'm';
+                var link = team ? (LINKS[n.link] ? n.link : '')
+                    : (n.order_number ? 'commandes' : (/^new_(artwork|post)$/.test(n.type || '') ? 'artistes' : ''));
+                var el = document.createElement('div');
+                el.id = 'arkylMessageDetail';
+                el.className = 'arkyl-install-guide arkyl-msg-detail';
+                el.setAttribute('role', 'dialog');
+                el.setAttribute('aria-modal', 'true');
+                el.innerHTML = '<div class="arkyl-install-card">'
+                    + '<div class="arkyl-msg-from ' + (team ? 'arkyl-msg-from-team' : 'arkyl-msg-from-account') + '">'
+                    + (team ? '📣 Message de l\'équipe ARKYL' : '👤 Avis automatique de votre compte') + '</div>'
+                    + '<h2>' + escapeHtml(n.title || '') + '</h2>'
+                    + '<div class="arkyl-msg-date">' + escapeHtml((team ? 'Envoyé le ' : 'Le ') + fullDate(n.created_at)) + '</div>'
+                    + '<div class="arkyl-msg-body">' + escapeHtml((team ? n.body : n.message) || '') + '</div>'
+                    + '<div class="arkyl-install-actions">'
+                    + '<button type="button" data-close class="arkyl-install-secondary">Fermer</button>'
+                    + (link ? '<button type="button" data-go class="arkyl-install-primary">' + escapeHtml(LINKS[link]) + '</button>' : '')
+                    + '</div></div>';
+                el.addEventListener('click', function (e) { if (e.target === el) closeDetail(); });
+                el.querySelector('[data-close]').onclick = closeDetail;
+                var go = el.querySelector('[data-go]');
+                if (go) go.onclick = function () { goTo(link); };
+                document.body.appendChild(el);
+                setTimeout(function () { var b = el.querySelector('[data-close]'); if (b) b.focus(); }, 50);
+            }
+
+            function open(kind, id) {
+                var list = kind === 'm' ? st.messages : st.account;
+                var n = list.find(function (x) { return x.id === id; });
+                if (!n) return;
+                var panel = $('notificationsPanel');
+                if (panel) panel.classList.remove('show');
+                showDetail(kind, n);
+                markRead(kind, id);
+            }
+
+            /** Lien d'une notification sur le téléphone : /?ouvrir=message&id=N */
+            function openById(id) {
+                return refresh(true).then(function () {
+                    var n = st.messages.find(function (x) { return x.id === id; });
+                    if (n) { showDetail('m', n); markRead('m', id); }
+                    else if (typeof showToast === 'function') showToast('Ce message n\'est plus disponible.');
+                });
+            }
+
+            document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('arkylMessageDetail')) closeDetail(); });
+            document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
+            window.addEventListener('online', function () { refresh(true); });
+            setInterval(function () { if (document.visibilityState !== 'hidden') refresh(); }, 60000);
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { refresh(true); }, 800); });
+            else setTimeout(function () { refresh(true); }, 800);
+
+            return { refresh: refresh, renderBellSections: renderBellSections, unreadCount: unreadCount, count: count,
+                     open: open, openById: openById, markAllRead: markAllRead, closeDetail: closeDetail };
+        })();
+
+        // ======================== ADMIN : ENVOYER UN MESSAGE ========================
+        // À tout le monde, aux clients, aux artistes, ou à des personnes choisies (avec recherche).
+        window.ArkylAdminMessages = (function () {
+            var API = '/api_messages.php';
+            var AUD = {
+                all:      { icon: '🌍', label: 'Tout le monde', to: 'tout le monde' },
+                clients:  { icon: '🛍️', label: 'Clients', to: 'tous les clients' },
+                artists:  { icon: '🎨', label: 'Artistes', to: 'tous les artistes' },
+                selected: { icon: '👥', label: 'Choisir des personnes', to: '' }
+            };
+            var LINKS = [['', 'Aucun bouton'], ['galerie', 'Voir la galerie'], ['bolia', 'Voir la Galerie BOLIA'],
+                         ['commandes', 'Voir mes commandes'], ['artistes', 'Voir mes artistes']];
+            var ROLE = { client: 'Client', artist: 'Artiste', admin: 'Admin' };
+            var st = { audience: 'all', selected: {}, people: [], counts: null, devices: null, built: false, searchTimer: null, sending: false };
+
+            function $(id) { return document.getElementById(id); }
+            function toast(m) { if (typeof showToast === 'function') showToast(m); }
+            function get(params) {
+                return fetch(API + '?' + new URLSearchParams(params).toString(), { cache: 'no-store' })
+                    .then(function (r) { return r.json(); })
+                    .catch(function () { return { success: false, error: 'Pas de connexion au serveur.' }; });
+            }
+            function post(body) {
+                return fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+                    .then(function (r) { return r.json(); })
+                    .catch(function () { return { success: false, error: 'Pas de connexion au serveur.' }; });
+            }
+            function plural(n, one, many) { return n + ' ' + (n > 1 ? many : one); }
+            function selectedList() { return Object.keys(st.selected).map(function (k) { return st.selected[k]; }); }
+
+            function build(root) {
+                var aud = Object.keys(AUD).map(function (k) {
+                    return '<label class="amsg-aud-opt"><input type="radio" name="amsgAud" value="' + k + '"' + (k === st.audience ? ' checked' : '') + '>'
+                        + '<span class="amsg-aud-t">' + AUD[k].icon + ' ' + AUD[k].label + '</span>'
+                        + '<span class="amsg-aud-d" data-aud-info="' + k + '"></span></label>';
+                }).join('');
+                root.innerHTML = ''
+                    + '<section class="amsg-card">'
+                    + '  <h2 class="amsg-h">Nouveau message</h2>'
+                    + '  <div class="amsg-label">1. À qui ?</div>'
+                    + '  <div class="amsg-aud" role="radiogroup" aria-label="Destinataires">' + aud + '</div>'
+                    + '  <div class="amsg-picker" id="amsgPicker" hidden>'
+                    + '    <input type="search" id="amsgSearch" class="amsg-input" placeholder="Rechercher un nom ou un e-mail…" autocomplete="off">'
+                    + '    <div class="amsg-chips" id="amsgChips"></div>'
+                    + '    <div class="amsg-people" id="amsgPeople"><p class="amsg-muted">Chargement…</p></div>'
+                    + '  </div>'
+                    + '  <label class="amsg-label" for="amsgTitle">2. Titre</label>'
+                    + '  <input id="amsgTitle" class="amsg-input" maxlength="120" placeholder="Ex. : Vernissage samedi à Abidjan">'
+                    + '  <label class="amsg-label" for="amsgBody">3. Message</label>'
+                    + '  <textarea id="amsgBody" class="amsg-input" maxlength="2000" rows="5" placeholder="Écrivez votre message…"></textarea>'
+                    + '  <div class="amsg-count"><span id="amsgBodyCount">0</span> / 2000</div>'
+                    + '  <label class="amsg-label" for="amsgLink">4. Bouton sous le message (facultatif)</label>'
+                    + '  <select id="amsgLink" class="amsg-input">' + LINKS.map(function (l) { return '<option value="' + l[0] + '">' + l[1] + '</option>'; }).join('') + '</select>'
+                    + '  <label class="amsg-check"><input type="checkbox" id="amsgPush" checked> <span>Envoyer aussi une notification sur les téléphones <span id="amsgDevices" class="amsg-muted"></span></span></label>'
+                    + '  <div class="amsg-label">Aperçu dans la cloche 🔔</div>'
+                    + '  <div class="amsg-preview" id="amsgPreview"></div>'
+                    + '  <button type="button" class="amsg-send" id="amsgSend">Envoyer le message</button>'
+                    + '</section>'
+                    + '<section class="amsg-card">'
+                    + '  <h2 class="amsg-h">Messages envoyés</h2>'
+                    + '  <p class="amsg-muted" style="margin-top:-6px">Un message reste 60 jours dans la cloche. « Retirer » l\'enlève de toutes les cloches.</p>'
+                    + '  <div id="amsgHistory"><p class="amsg-muted">Chargement…</p></div>'
+                    + '</section>';
+
+                root.querySelectorAll('input[name="amsgAud"]').forEach(function (r) {
+                    r.addEventListener('change', function () { st.audience = r.value; updateForm(); });
+                });
+                $('amsgSearch').addEventListener('input', function () {
+                    clearTimeout(st.searchTimer);
+                    st.searchTimer = setTimeout(loadPeople, 250);
+                });
+                ['amsgTitle', 'amsgBody', 'amsgLink', 'amsgPush'].forEach(function (id) {
+                    $(id).addEventListener(id === 'amsgLink' || id === 'amsgPush' ? 'change' : 'input', updateForm);
+                });
+                $('amsgPeople').addEventListener('change', function (e) {
+                    var cb = e.target.closest('input[data-person]');
+                    if (!cb) return;
+                    var p = st.people.find(function (x) { return x.id === cb.getAttribute('data-person'); });
+                    if (!p) return;
+                    if (cb.checked) st.selected[p.id] = p; else delete st.selected[p.id];
+                    updateForm();
+                });
+                $('amsgChips').addEventListener('click', function (e) {
+                    var b = e.target.closest('button[data-unselect]');
+                    if (!b) return;
+                    delete st.selected[b.getAttribute('data-unselect')];
+                    renderPeople();
+                    updateForm();
+                });
+                $('amsgSend').addEventListener('click', send);
+                $('amsgHistory').addEventListener('click', function (e) {
+                    var b = e.target.closest('button[data-delete]');
+                    if (b) remove(parseInt(b.getAttribute('data-delete'), 10));
+                });
+                st.built = true;
+            }
+
+            function audienceInfo() {
+                var c = st.counts, d = st.devices;
+                var tel = function (n) { return d ? ' · 📱 ' + plural(n, 'téléphone', 'téléphones') : ''; };
+                var info = {
+                    all: 'Visiteurs et comptes' + (d ? tel(d.all) : ''),
+                    clients: (c ? plural(c.clients, 'compte', 'comptes') : 'Comptes sans espace artiste') + (d ? tel(d.clients) : ''),
+                    artists: (c ? plural(c.artists, 'artiste', 'artistes') : 'Artistes inscrits') + (d ? tel(d.artists) : ''),
+                    selected: selectedList().length ? plural(selectedList().length, 'personne choisie', 'personnes choisies') : 'Une ou plusieurs personnes'
+                };
+                document.querySelectorAll('[data-aud-info]').forEach(function (el) { el.textContent = info[el.getAttribute('data-aud-info')] || ''; });
+                var dev = $('amsgDevices');
+                if (dev) dev.textContent = d && st.audience !== 'selected' ? '(' + plural(d[st.audience] || 0, 'téléphone', 'téléphones') + ' abonné' + ((d[st.audience] || 0) > 1 ? 's' : '') + ')' : '';
+            }
+
+            function renderPeople() {
+                var box = $('amsgPeople');
+                if (!box) return;
+                var chips = selectedList().map(function (p) {
+                    return '<span class="amsg-chip">' + escapeHtml(p.name) + '<button type="button" data-unselect="' + escapeHtml(p.id) + '" aria-label="Retirer ' + escapeHtml(p.name) + '">×</button></span>';
+                }).join('');
+                $('amsgChips').innerHTML = chips;
+                if (!st.people.length) {
+                    box.innerHTML = '<p class="amsg-muted">Personne ne correspond. Une personne apparaît ici dès qu\'elle a ouvert ARKYL connectée, publié comme artiste ou passé une commande.</p>';
+                    return;
+                }
+                box.innerHTML = st.people.map(function (p) {
+                    return '<label class="amsg-person"><input type="checkbox" data-person="' + escapeHtml(p.id) + '"' + (st.selected[p.id] ? ' checked' : '') + '>'
+                        + '<span class="amsg-person-main"><span class="amsg-person-name">' + escapeHtml(p.name) + '</span>'
+                        + '<span class="amsg-person-mail">' + escapeHtml(p.email || '') + '</span></span>'
+                        + '<span class="amsg-role amsg-role-' + escapeHtml(p.role) + '">' + (ROLE[p.role] || '') + '</span></label>';
+                }).join('');
+            }
+
+            function updateForm() {
+                var picker = $('amsgPicker');
+                if (picker) picker.hidden = st.audience !== 'selected';
+                var title = $('amsgTitle').value.trim(), body = $('amsgBody').value.trim();
+                $('amsgBodyCount').textContent = $('amsgBody').value.length;
+                var link = $('amsgLink').value;
+                var label = (LINKS.find(function (l) { return l[0] === link; }) || ['', ''])[1];
+                $('amsgPreview').innerHTML = '<div class="amsg-preview-chip">📣 Équipe ARKYL</div>'
+                    + '<div class="amsg-preview-title">' + escapeHtml(title || 'Titre du message') + '</div>'
+                    + '<div class="amsg-preview-body">' + escapeHtml(body || 'Votre message apparaîtra ici.') + '</div>'
+                    + (link ? '<div class="amsg-preview-btn">' + escapeHtml(label) + '</div>' : '');
+                var ok = title && body && (st.audience !== 'selected' || selectedList().length);
+                var btn = $('amsgSend');
+                btn.disabled = !ok || st.sending;
+                btn.textContent = st.sending ? 'Envoi…' : 'Envoyer à ' + recipientsText();
+                audienceInfo();
+                renderChipsOnly();
+            }
+            function renderChipsOnly() {
+                var c = $('amsgChips');
+                if (!c) return;
+                c.innerHTML = selectedList().map(function (p) {
+                    return '<span class="amsg-chip">' + escapeHtml(p.name) + '<button type="button" data-unselect="' + escapeHtml(p.id) + '" aria-label="Retirer ' + escapeHtml(p.name) + '">×</button></span>';
+                }).join('');
+            }
+            function recipientsText() {
+                if (st.audience !== 'selected') return AUD[st.audience].to;
+                var l = selectedList();
+                if (!l.length) return '…';
+                return l.length === 1 ? l[0].name : plural(l.length, 'personne', 'personnes');
+            }
+
+            function loadPeople() {
+                var q = $('amsgSearch') ? $('amsgSearch').value.trim() : '';
+                return get({ action: 'people', q: q, t: Date.now() }).then(function (d) {
+                    if (!d.success) { $('amsgPeople').innerHTML = '<p class="amsg-muted">' + escapeHtml(d.error || 'Liste indisponible.') + '</p>'; return; }
+                    st.people = d.people || [];
+                    st.counts = d.counts || null;
+                    st.devices = d.devices || null;
+                    renderPeople();
+                    audienceInfo();
+                });
+            }
+
+            function audienceLabel(m) {
+                if (m.audience === 'selected') {
+                    var names = m.recipients || [];
+                    var shown = names.slice(0, 3).join(', ');
+                    return '👥 ' + (shown || 'Personnes choisies') + (names.length > 3 ? ' +' + (names.length - 3) : '');
+                }
+                return (AUD[m.audience] || AUD.all).icon + ' ' + (AUD[m.audience] || AUD.all).label;
+            }
+            function loadHistory() {
+                return get({ action: 'sent', t: Date.now() }).then(function (d) {
+                    var box = $('amsgHistory');
+                    if (!box) return;
+                    if (!d.success) { box.innerHTML = '<p class="amsg-muted">' + escapeHtml(d.error || 'Historique indisponible.') + '</p>'; return; }
+                    if (!d.messages.length) { box.innerHTML = '<p class="amsg-muted">Aucun message envoyé pour l\'instant.</p>'; return; }
+                    box.innerHTML = d.messages.map(function (m) {
+                        var date = new Date(String(m.created_at).replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d{2})$/, '$1:00'));
+                        var when = isNaN(date.getTime()) ? '' : date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+                            + ', ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                        return '<article class="amsg-sent">'
+                            + '<div class="amsg-sent-top"><span class="amsg-sent-aud">' + escapeHtml(audienceLabel(m)) + '</span><span class="amsg-sent-date">' + escapeHtml(when) + '</span></div>'
+                            + '<div class="amsg-sent-title">' + escapeHtml(m.title) + '</div>'
+                            + '<div class="amsg-sent-body">' + escapeHtml(m.body) + '</div>'
+                            + '<div class="amsg-sent-foot"><span class="amsg-sent-stats">👁 Lu par ' + plural(m.reads, 'personne', 'personnes')
+                            + ' · 📱 ' + plural(m.push_sent, 'téléphone', 'téléphones') + (m.in_bell ? '' : ' · plus affiché') + '</span>'
+                            + '<button type="button" class="amsg-sent-del" data-delete="' + Number(m.id) + '">Retirer</button></div>'
+                            + '</article>';
+                    }).join('');
+                });
+            }
+
+            function send() {
+                if (st.sending) return;
+                var title = $('amsgTitle').value.trim(), body = $('amsgBody').value.trim();
+                if (!title || !body) return toast('✍️ Écrivez un titre et un message.');
+                if (st.audience === 'selected' && !selectedList().length) return toast('👥 Choisissez au moins une personne.');
+                if (!window.confirm('Envoyer « ' + title + ' » à ' + recipientsText() + ' ?')) return;
+                st.sending = true;
+                updateForm();
+                post({
+                    action: 'send', title: title, body: body, audience: st.audience, link: $('amsgLink').value, push: $('amsgPush').checked,
+                    people: st.audience === 'selected' ? selectedList().map(function (p) { return { keys: p.keys, name: p.name, email: p.email }; }) : []
+                }).then(function (d) {
+                    st.sending = false;
+                    if (!d.success) { updateForm(); return toast('❌ ' + (d.error || 'Envoi impossible.')); }
+                    toast('✅ Message envoyé' + ($('amsgPush').checked ? ' — notification reçue sur ' + plural(d.push_sent || 0, 'téléphone', 'téléphones') : ''));
+                    $('amsgTitle').value = '';
+                    $('amsgBody').value = '';
+                    $('amsgLink').value = '';
+                    st.selected = {};
+                    renderPeople();
+                    updateForm();
+                    loadHistory();
+                    if (window.ArkylMessages) window.ArkylMessages.refresh(true);
+                });
+            }
+
+            function remove(id) {
+                if (!window.confirm('Retirer ce message de toutes les cloches ?\n(Les notifications déjà arrivées sur les téléphones ne peuvent pas être effacées.)')) return;
+                post({ action: 'delete', id: id }).then(function (d) {
+                    if (!d.success) return toast('❌ ' + (d.error || 'Impossible de retirer ce message.'));
+                    toast('🗑️ Message retiré');
+                    loadHistory();
+                    if (window.ArkylMessages) window.ArkylMessages.refresh(true);
+                });
+            }
+
+            function render() {
+                var root = $('adminMessagesRoot');
+                if (!root) return;
+                if (typeof currentUser === 'undefined' || !currentUser || !currentUser.isAdmin) {
+                    root.innerHTML = '<section class="amsg-card"><p>Cette page est réservée à l\'administrateur.</p></section>';
+                    st.built = false;
+                    return;
+                }
+                if (!st.built || !$('amsgSend')) build(root);
+                updateForm();
+                loadPeople();
+                loadHistory();
+            }
+
+            return { render: render };
         })();

@@ -75,6 +75,8 @@ function safeUrl(value) {
                 if (b1) b1.style.display = show ? 'flex' : 'none';
                 const b2 = document.getElementById('hamburgerInstallBtn');
                 if (b2) b2.style.display = show ? '' : 'none';
+                const b3 = document.getElementById('introInstallBtn');
+                if (b3) b3.style.display = show ? 'flex' : 'none';
             }
 
             function guideSteps() {
@@ -89,14 +91,14 @@ function safeUrl(value) {
                     copy: true
                 };
                 if (isIOS) return {
-                    title: 'Installer ARKYL sur iPhone',
+                    title: 'Installer ARKYL sur ' + (/ipad/i.test(ua) || !/iphone|ipod/i.test(ua) ? 'iPad' : 'iPhone'),
                     intro: 'Trois gestes, et ARKYL s\'ouvre comme une vraie application, en plein écran.',
                     steps: [
                         'Touchez le bouton <b>Partager</b> <span aria-hidden="true">⬆️</span> (en bas de l\'écran dans Safari, dans la barre d\'adresse dans Chrome).',
                         'Faites défiler et choisissez <b>« Sur l\'écran d\'accueil »</b> <span aria-hidden="true">➕</span>.',
                         'Touchez <b>« Ajouter »</b> : l\'icône ARKYL apparaît sur votre écran d\'accueil.'
                     ],
-                    note: 'Pour recevoir les notifications sur iPhone, ouvrez ARKYL depuis cette icône (iOS 16.4 ou plus récent).'
+                    note: 'Pour recevoir les notifications sur iPhone ou iPad, ouvrez ARKYL depuis cette icône (iOS 16.4 ou plus récent).'
                 };
                 return {
                     title: 'Installer ARKYL',

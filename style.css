@@ -204,6 +204,33 @@
             z-index: 1;
         }
 
+        /* Écran d'entrée : « Installer l'application », sous « Entrer dans la galerie » */
+        .intro-install-button {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            width: -webkit-fit-content;
+            width: fit-content;
+            margin: 22px auto 0;
+            padding: 12px 26px;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 0.95rem;
+            font-weight: 600;
+            letter-spacing: 1px;
+            color: #f4d03f;
+            background: rgba(26, 26, 26, 0.55);
+            border: 2px solid #d4af37;
+            border-radius: 50px;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            animation: buttonAppear 1.5s ease-out 1.9s both;
+            transition: background 0.3s ease, transform 0.3s ease;
+        }
+        .intro-install-button:hover { background: rgba(212, 175, 55, 0.15); transform: translateY(-2px); }
+        .intro-install-button:active { transform: translateY(0); }
+        .intro-content > .intro-install-button { position: relative; z-index: 1; }
+
         @keyframes logoAppear {
             from { opacity: 0; transform: scale(0.5) rotate(-10deg); }
             to { opacity: 1; transform: scale(1) rotate(0deg); }
@@ -2081,9 +2108,10 @@
             display: none;
             align-items: center;
             gap: 8px;
-            background: linear-gradient(135deg, rgba(212,175,55,0.3), rgba(212,175,55,0.15));
-            border: 2px solid rgba(212,175,55,0.6);
-            color: #d4af37;
+            /* fond sombre : bien lisible sur le fond clair de la galerie */
+            background: linear-gradient(135deg, #2a201a, #1a1a1a);
+            border: 2px solid #d4af37;
+            color: #f4d03f;
             padding: 10px 16px;
             border-radius: 24px;
             cursor: pointer;
@@ -2114,7 +2142,7 @@
         }
 
         #pwaInstallBtn:hover {
-            background: linear-gradient(135deg, rgba(212,175,55,0.4), rgba(212,175,55,0.25));
+            background: linear-gradient(135deg, #3a2c22, #241c17);
             border-color: #d4af37;
             transform: translateY(-2px) scale(1.05);
             box-shadow: 0 4px 20px rgba(212,175,55,0.25);

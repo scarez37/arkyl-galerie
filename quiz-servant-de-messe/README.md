@@ -30,7 +30,8 @@ Ce projet est **indépendant** : il n'a aucun lien avec le projet ARKYL qui se t
 | Comptes, profil, historique, revue des corrections | Opérationnel avec Supabase |
 | **XP**, **niveaux de joueur** (1 à 10), **série de jours**, **défis du jour et de la semaine**, **badges** | Calculés par la base à partir des parties terminées (aucun calcul fait dans le navigateur) |
 | Classements général, hebdomadaire, par catégorie, par paroisse | Opérationnel avec Supabase |
-| Espace **Admin** (questions, catégories, championnats, actualités, utilisateurs, résultats, réglages) | Réservé au rôle `admin`, contrôlé côté base (RLS), pas seulement dans l'interface |
+| Espace **Admin** (questions, catégories, championnats, actualités, utilisateurs, résultats, réglages) | Réservé aux rôles `admin` et `super_admin`, contrôlé côté base (RLS), pas seulement dans l'interface |
+| **SUPER_ADMIN** : rôles des administrateurs, e-mails, journal des actions, suspension de comptes | Attribué uniquement par une procédure serveur (voir le guide Supabase) |
 
 **Principe de sécurité** : un score n'est *jamais* stocké uniquement dans le navigateur en prétendant qu'il est officiel. Les bonnes réponses ne quittent jamais la base avant que la réponse du joueur ne soit enregistrée ; le score (10 points par bonne réponse + bonus de rapidité réglable) est calculé par une fonction SQL. Sans Supabase, le mode *démonstration* affiche clairement « non officiel ».
 
@@ -55,7 +56,8 @@ Pour mettre en ligne : [docs/GUIDE_VERCEL.md](docs/GUIDE_VERCEL.md).
 | Guide | Contenu |
 | --- | --- |
 | [docs/GUIDE_INSTALLATION.md](docs/GUIDE_INSTALLATION.md) | Installer, lancer, tester ; déplacer le dossier dans son propre dépôt |
-| [docs/GUIDE_SUPABASE.md](docs/GUIDE_SUPABASE.md) | Créer le projet, exécuter le SQL, premier administrateur, e-mails, Realtime, mise à jour d'une base existante |
+| [docs/GUIDE_SUPABASE.md](docs/GUIDE_SUPABASE.md) | Créer le projet, exécuter le SQL, premier SUPER_ADMIN, e-mails, Realtime, mise à jour d'une base existante |
+| [docs/GUIDE_SECURITE.md](docs/GUIDE_SECURITE.md) | Rôles (joueur, admin, SUPER_ADMIN), journal des actions, suspension, limitation des abus |
 | [docs/GUIDE_VERCEL.md](docs/GUIDE_VERCEL.md) | Déploiement, variables d'environnement, vérifications après mise en ligne |
 | [docs/AJOUTER_QUESTIONS.md](docs/AJOUTER_QUESTIONS.md) | Ajouter ou corriger des questions (Admin ou fichier JSON) |
 | [docs/SOURCES_ET_VALIDATION.md](docs/SOURCES_ET_VALIDATION.md) | Statut du contenu, documents à fournir, points à faire valider |
@@ -97,7 +99,7 @@ src/
   lib/          configuration, erreurs lisibles, barème des niveaux (progression.ts), badges
   content/      questions.json (100 questions de démonstration)
 supabase/
-  migrations/   7 migrations SQL (schéma, sécurité/RLS, jeu, social, admin, droits, progression)
+  migrations/   8 migrations SQL (schéma, sécurité/RLS, jeu, social, admin, droits, progression, gouvernance)
   tests/        tests de la base + banc d'essai local
   seed.sql · setup-complete.sql   (générés)
 e2e/            test de bout en bout (Playwright)

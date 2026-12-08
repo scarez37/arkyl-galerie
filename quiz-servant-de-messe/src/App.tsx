@@ -30,6 +30,7 @@ const NewsPage = lazy(() => import('@/pages/admin/NewsPage'))
 const UsersPage = lazy(() => import('@/pages/admin/UsersPage'))
 const ResultsPage = lazy(() => import('@/pages/admin/ResultsPage'))
 const SettingsPage = lazy(() => import('@/pages/admin/SettingsPage'))
+const JournalPage = lazy(() => import('@/pages/admin/JournalPage'))
 
 export default function App() {
   return (
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="utilisateurs" element={<UsersPage />} />
             <Route path="resultats" element={<ResultsPage />} />
             <Route path="reglages" element={<SettingsPage />} />
+            <Route path="journal" element={<JournalPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Route>

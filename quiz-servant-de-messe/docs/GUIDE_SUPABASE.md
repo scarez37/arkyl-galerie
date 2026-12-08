@@ -46,24 +46,32 @@ Ne copiez **jamais** la clé `service_role` / « secret » dans le projet ni dan
 
 La migration 2 ajoute automatiquement les tables des salons (`matches`, `match_players`) à la publication `supabase_realtime`. Vérifiez dans **Database → Publications → supabase_realtime** qu'elles y figurent. Si le temps réel est indisponible, l'application interroge le serveur toutes les 4 secondes : le jeu reste fonctionnel, avec un léger délai.
 
-## 6. Créer le premier administrateur
+## 6. Créer votre compte SUPER_ADMIN
 
-1. Inscrivez-vous normalement sur le site avec l'adresse e-mail de l'administrateur (et confirmez-la si besoin).
-2. Dans **SQL Editor**, exécutez en remplaçant l'adresse :
+Le rôle **SUPER_ADMIN** (administrateur principal) ne peut être attribué **que par cette procédure serveur** : aucun bouton du site, aucun appel depuis le navigateur ni avec la clé « anon » ne peut le donner (ce point est vérifié par les tests `npm run db:test`).
+
+1. Inscrivez-vous normalement sur le site avec l'adresse e-mail qui sera la vôtre (et confirmez-la si la confirmation est activée).
+2. Dans **SQL Editor → New query**, exécutez en remplaçant l'adresse :
    ```sql
-   update public.profiles
-   set role = 'admin'
-   where id = (select id from auth.users where email = 'admin@exemple.com');
+   select public.bootstrap_super_admin('votre-adresse@exemple.com');
    ```
-3. Reconnectez-vous : le lien **Administration** apparaît. L'accès est contrôlé **côté base** : un joueur ne peut ni appeler les fonctions d'administration ni se donner le rôle admin (vérifié par les tests `npm run db:test`).
+   La requête échoue avec `user_not_found` si l'adresse n'a pas encore de compte. Elle écrit une ligne « Attribution du rôle SUPER_ADMIN (procédure serveur) » dans le journal.
+3. Reconnectez-vous : le lien **Administration** apparaît, avec l'entrée **Journal**.
 
-Depuis **Admin → Utilisateurs**, un administrateur peut ensuite gérer les rôles.
+Ensuite, depuis **Administration → Utilisateurs**, vous pouvez promouvoir ou retirer des **administrateurs** (droits réduits : voir [GUIDE_SECURITE.md](GUIDE_SECURITE.md)).
+
+Pour **retirer** le rôle SUPER_ADMIN à un compte (rare), toujours dans le SQL Editor :
+```sql
+update public.profiles set role = 'player' where id = (select id from auth.users where email = 'adresse@exemple.com');
+```
+Gardez toujours au moins un SUPER_ADMIN actif : le site refuse la suppression du dernier.
 
 ## 7. Mettre à jour un projet déjà installé
 
 Les migrations sont **additives** : elles ne suppriment aucune donnée.
 
 - Si vous aviez installé avant l'arrivée des **XP, séries et défis**, exécutez uniquement [`supabase/migrations/20260101000600_progression.sql`](../supabase/migrations/20260101000600_progression.sql) dans le SQL Editor. Elle crée `get_my_progress()` et `get_public_stats()` et leur accorde les droits. Sans elle, le panneau « Mon parcours » du profil affiche une erreur avec un bouton « Réessayer » (le reste du site fonctionne).
+- Pour la **gouvernance** (SUPER_ADMIN, journal, suspension de comptes, limitation des abus), exécutez [`supabase/migrations/20260101000700_gouvernance.sql`](../supabase/migrations/20260101000700_gouvernance.sql) **après** la migration précédente. Un administrateur déjà créé garde son rôle `admin` (droits réduits) : attribuez-vous ensuite le rôle SUPER_ADMIN par la procédure de la section 6.
 - Pour les futures migrations : exécutez-les dans l'ordre des numéros, jamais `setup-complete.sql` une seconde fois.
 
 ## 8. Vérifier que ça marche
@@ -78,7 +86,7 @@ Les migrations sont **additives** : elles ne suppriment aucune donnée.
 - Les joueurs ne peuvent **pas lire** les bonnes réponses (ni dans la table, ni dans les réponses des fonctions de jeu).
 - Les joueurs ne peuvent **pas écrire** un score : seules les fonctions `start_game` / `submit_answer` / `finish_game` le font.
 - Les fonctions exécutables sont déclarées en **liste blanche** (`REVOKE … FROM public` puis `GRANT` ciblé). Toute nouvelle fonction doit suivre la même règle (voir la fin de la migration 6 ou 7 pour le modèle).
-- Les e-mails ne sont visibles que des administrateurs.
+- Les e-mails, prénoms et villes ne sont visibles que du SUPER_ADMIN (voir [GUIDE_SECURITE.md](GUIDE_SECURITE.md)).
 
 ## Problèmes fréquents
 

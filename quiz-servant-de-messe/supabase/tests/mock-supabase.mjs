@@ -293,7 +293,13 @@ export async function startMockSupabase({ port = 54321, quiet = true } = {}) {
       if (url.pathname.startsWith('/rest/v1/')) return await table(req, res, url.pathname.split('/')[3], body, url)
       // Aides de test (jamais présentes sur un vrai Supabase)
       if (url.pathname === '/__test/promote') {
-        await serial(async () => { await db.exec('reset role'); await db.query("update public.profiles set role = 'admin' where id = (select id from auth.users where email = $1)", [url.searchParams.get('email')]) })
+        // role=admin : promotion simple ; sinon : la VRAIE procédure serveur d'attribution du SUPER_ADMIN
+        const email = url.searchParams.get('email')
+        await serial(async () => {
+          await db.exec('reset role')
+          if (url.searchParams.get('role') === 'admin') await db.query("update public.profiles set role = 'admin' where id = (select id from auth.users where email = $1)", [email])
+          else await db.query('select public.bootstrap_super_admin($1)', [email])
+        })
         return send(res, 200, { ok: true })
       }
       if (url.pathname === '/__test/correct') {

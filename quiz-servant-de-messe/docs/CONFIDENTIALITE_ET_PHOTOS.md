@@ -17,14 +17,14 @@ Les photos de `public/images/` montrent des servants de messe, **probablement mi
 | --- | --- |
 | Pseudonyme | **Public** (classements) |
 | Paroisse (facultative) | Public, mais le classement des paroisses n'affiche une paroisse que si **au moins 2 joueurs** ont consenti à y apparaître |
-| Adresse e-mail | **Jamais publique** ; visible des administrateurs (page Utilisateurs) |
+| Adresse e-mail, prénom, ville | **Jamais publics** ; visibles du seul **SUPER_ADMIN** (page Utilisateurs). Les administrateurs ordinaires ne voient que les pseudonymes et statistiques |
 | Parties, scores, XP, série | Visibles du joueur ; scores dans les classements sous le pseudonyme |
 | Consentement | Enregistré à l'inscription |
 
 - Le site n'utilise ni publicité ni traceur tiers ; les polices sont auto-hébergées.
 - Un joueur peut **supprimer son compte** depuis son profil (fonction `delete_my_account`).
 - **Joueurs mineurs** : prévoyez une information aux parents et, selon la réglementation, leur consentement. Conseillez un **pseudonyme** (pas le vrai nom) et rappelez-le à l'inscription.
-- Limitez le nombre d'administrateurs : ils voient les e-mails.
+- Limitez le nombre de comptes SUPER_ADMIN (ils voient les e-mails) ; les administrateurs ordinaires n'y ont pas accès.
 
 ## 3. Noms de personnes réelles dans les questions « Saint Augustin »
 

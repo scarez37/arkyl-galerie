@@ -111,8 +111,10 @@ before(async () => {
   await addUser('carol', 'carol@test.ci', { pseudo: 'Carol', parish: 'Sainte Anne', show_parish_public: false })
   await addUser('dave', 'dave@test.ci', { pseudo: 'Dave' })
   await addUser('boss', 'boss@test.ci', { pseudo: 'Responsable' })
+  await addUser('chief', 'chief@test.ci', { pseudo: 'ChefSuprême' })
   await asSuper()
   await db.query("update public.profiles set role = 'admin' where id = $1", [ids.boss])
+  await call('bootstrap_super_admin', 'CHIEF@test.ci')   // la procédure serveur (insensible à la casse)
 })
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -734,9 +736,17 @@ describe('Administration', () => {
     assert.ok(s.users >= 5)
     assert.ok(s.questions_total > 10)
     const users = await rows('select * from public.admin_list_users(null, 50, 0)')
-    assert.ok(users.some((u) => u.email === 'alice@test.ci'))
+    assert.ok(users.some((u) => u.pseudo === 'Alice_S'))
+    // minimisation : un admin ordinaire ne voit NI l'e-mail, NI le prénom, NI la ville
+    assert.ok(users.every((u) => u.email === null && u.first_name === null && u.city === null))
     assert.equal((await rows('select * from public.admin_list_users($1, 50, 0)', ['alice'])).length >= 1, true)
+    assert.equal((await rows('select * from public.admin_list_users($1, 50, 0)', ['alice@test.ci'])).length, 0, 'recherche par e-mail réservée au super_admin')
     assert.ok((await rows('select * from public.admin_list_results(10, 0)')).length > 0)
+    // le super_admin voit tout
+    await asUser(ids.chief)
+    const full = await rows('select * from public.admin_list_users(null, 50, 0)')
+    assert.ok(full.some((u) => u.email === 'alice@test.ci' && u.first_name === 'Alice' && u.city === 'Abidjan'))
+    assert.equal((await rows('select * from public.admin_list_users($1, 50, 0)', ['alice@test.ci'])).length, 1)
   })
 
   const goodQuestion = () => ({
@@ -801,14 +811,18 @@ describe('Administration', () => {
     await rejects(db.query('delete from public.categories where id = $1', [cats.a]), /foreign key|violates/)
   })
 
-  it('gestion des rôles : promotion, jamais soi-même, jamais un rôle inconnu', async () => {
-    await asUser(ids.boss)
-    await rejects(call('admin_set_role', ids.boss, 'player'), /cannot_change_own_role/)
+  it('gestion des rôles : réservée au super_admin, jamais soi-même, jamais un rôle inconnu', async () => {
+    await asUser(ids.boss)   // simple admin
+    await rejects(call('admin_set_role', ids.dave, 'admin'), /forbidden/)
+    await asUser(ids.chief)
+    await rejects(call('admin_set_role', ids.chief, 'player'), /cannot_change_own_role/)
     await rejects(call('admin_set_role', ids.dave, 'superadmin'), /invalid_role/)
+    await rejects(call('admin_set_role', ids.dave, 'super_admin'), /invalid_role/)
     await call('admin_set_role', ids.dave, 'admin')
     await asUser(ids.dave)
     assert.ok((await call('admin_dashboard_stats')).users > 0)
-    await asUser(ids.boss)
+    await rejects(call('admin_set_role', ids.bob, 'admin'), /forbidden/)   // un admin ne crée pas d'admin
+    await asUser(ids.chief)
     await call('admin_set_role', ids.dave, 'player')
     await asUser(ids.dave)
     await rejects(call('admin_dashboard_stats'), /forbidden/)
@@ -1103,6 +1117,227 @@ describe('Équipes', () => {
   })
 })
 
+describe('Gouvernance : SUPER_ADMIN, journal, joueurs, abus', () => {
+  const windowStart = "to_timestamp(floor(extract(epoch from now()) / 3600) * 3600)"
+
+  it('le rôle super_admin ne s’obtient que par la procédure serveur', async () => {
+    // un joueur ne peut ni écrire son rôle, ni appeler la procédure
+    await asUser(ids.alice)
+    await rejects(db.query("update public.profiles set role = 'super_admin' where id = $1", [ids.alice]), /permission denied/)
+    await rejects(call('bootstrap_super_admin', 'alice@test.ci'), /permission denied/)
+    // un administrateur ordinaire non plus
+    await asUser(ids.boss)
+    await rejects(call('bootstrap_super_admin', 'boss@test.ci'), /permission denied/)
+    await rejects(call('admin_set_role', ids.boss, 'super_admin'), /forbidden|invalid_role|cannot_change_own_role/)
+    // même le super_admin ne peut pas en créer un autre depuis le site
+    await asUser(ids.chief)
+    await rejects(call('admin_set_role', ids.alice, 'super_admin'), /invalid_role/)
+    // un visiteur : rien du tout
+    await asAnon()
+    await rejects(call('bootstrap_super_admin', 'alice@test.ci'), /permission denied/)
+    // la procédure elle-même, côté serveur
+    await asSuper()
+    await rejects(call('bootstrap_super_admin', 'inconnu@test.ci'), /user_not_found/)
+    assert.equal((await one('select role from public.profiles where id = $1', [ids.chief])).role, 'super_admin')
+    const g = await one("select * from public.admin_audit_log where action = 'super_admin.grant' order by id desc limit 1")
+    assert.equal(g.entity_id, ids.chief)
+  })
+
+  it('le super_admin ne peut être ni rétrogradé, ni suspendu, ni renommé par un autre administrateur', async () => {
+    await asUser(ids.boss)
+    await rejects(call('admin_set_role', ids.chief, 'player'), /forbidden/)
+    await rejects(call('admin_set_player_status', ids.chief, 'suspended', 'test'), /cannot_change_super_admin/)
+    await rejects(call('admin_reset_pseudo', ids.chief, 'test'), /cannot_change_super_admin/)
+    await asUser(ids.chief)
+    await rejects(call('admin_set_role', ids.chief, 'player'), /cannot_change_own_role/)
+  })
+
+  it('le journal n’est lisible que par le super_admin, jamais directement', async () => {
+    await asUser(ids.alice)
+    await rejects(call('admin_list_audit', 10, 0, null, null), /forbidden/)
+    await rejects(db.query('select * from public.admin_audit_log'), /permission denied/)
+    await asUser(ids.boss)
+    await rejects(call('admin_list_audit', 10, 0, null, null), /forbidden/)
+    await rejects(db.query('select * from public.admin_audit_log'), /permission denied/)
+    await asAnon()
+    await rejects(db.query('select * from public.admin_audit_log'), /permission denied/)
+    await asUser(ids.chief)
+    await rejects(db.query('select * from public.admin_audit_log'), /permission denied/)   // même lui : seulement via la fonction
+    assert.ok((await rows('select * from public.admin_list_audit(10, 0, null, null)')).length >= 1)
+  })
+
+  it('journalise les actions des administrateurs : question, réponses corrigées, catégorie, actualité', async () => {
+    await asUser(ids.boss)
+    const q = await call('admin_upsert_question', {
+      category_id: cats.a, type: 'single', difficulty: 'debutant', statement: 'Question du journal ?',
+      explanation: 'Explication suffisamment longue.', options: [{ label: 'Oui', is_correct: true }, { label: 'Non', is_correct: false }],
+    })
+    await asUser(ids.chief)
+    let log = await rows("select * from public.admin_list_audit(50, 0, 'question', null)")
+    const created = log.find((l) => l.action === 'question.create' && l.entity_id === q)
+    assert.ok(created, 'création journalisée')
+    assert.equal(created.actor_pseudo, 'Responsable')
+    assert.equal(created.actor_role, 'admin')
+    assert.match(created.summary, /Question du journal/)
+
+    // correction d'une bonne réponse : UNE ligne « propositions », avec avant / après
+    await asUser(ids.boss)
+    const opts = await rows('select id, label from public.answer_options where question_id = $1 order by position', [q]).catch(async () => {
+      await asSuper()
+      return rows('select id, label from public.answer_options where question_id = $1 order by position', [q])
+    })
+    await call('admin_upsert_question', {
+      id: q, category_id: cats.a, type: 'single', difficulty: 'debutant', statement: 'Question du journal ?',
+      explanation: 'Explication suffisamment longue.', reference: 'PGMR n° 120',
+      options: [{ id: opts[0].id, label: 'Oui', is_correct: false }, { id: opts[1].id, label: 'Non', is_correct: true }],
+    })
+    await asUser(ids.chief)
+    log = await rows("select * from public.admin_list_audit(50, 0, null, 'journal')")
+    const optLogs = log.filter((l) => l.action === 'question.options' && l.entity_id === q)
+    // une ligne pour la création (2 ajouts) + UNE seule ligne pour la correction (2 propositions modifiées)
+    assert.equal(optLogs.length, 2, 'une seule ligne par transaction, pas une ligne par proposition')
+    assert.equal(optLogs[0].changes.options.length, 2)
+    assert.ok(optLogs[0].changes.options.some((o) => o.op === 'modification' && o.is_correct === true && o.avant.is_correct === false))
+    assert.ok(optLogs[1].changes.options.every((o) => o.op === 'ajout'))
+    const upd = log.find((l) => l.action === 'question.update' && l.entity_id === q)
+    assert.ok(upd, 'modification de la question journalisée')
+    assert.deepEqual(Object.keys(upd.changes), ['reference'])
+    assert.equal(upd.changes.reference.apres, 'PGMR n° 120')
+
+    // écriture directe (sans passer par l'interface) : journalisée aussi
+    await asUser(ids.boss)
+    await db.query("insert into public.news_posts (title, body) values ('Annonce du journal', 'Texte de l’annonce.')")
+    await asUser(ids.chief)
+    assert.ok((await rows("select * from public.admin_list_audit(50, 0, 'news', null)")).some((l) => l.action === 'news.create' && /Annonce du journal/.test(l.summary)))
+
+    // aucun mot de passe, e-mail ni donnée personnelle dans le journal
+    await asSuper()
+    const all = JSON.stringify(await rows('select * from public.admin_audit_log'))
+    assert.ok(!/@test\.ci/.test(all), 'aucune adresse e-mail dans le journal')
+  })
+
+  it('ne journalise ni les actions des joueurs ni les écritures du serveur', async () => {
+    await asSuper()
+    const before = (await one('select count(*)::int as n from public.admin_audit_log')).n
+    await asUser(ids.alice)
+    await db.query("update public.profiles set city = 'Bouaké' where id = $1", [ids.alice])
+    await asSuper()
+    await createQuestion(cats.a, { statement: 'Écrite par le serveur', correct: ['A'], wrong: ['B'] })
+    assert.equal((await one('select count(*)::int as n from public.admin_audit_log')).n, before)
+  })
+
+  it('le journal est en ajout seul : ni modification, ni suppression, ni vidage', async () => {
+    await asSuper()
+    await rejects(db.query("update public.admin_audit_log set summary = 'falsifié'"), /audit_log_immutable/)
+    await rejects(db.query('delete from public.admin_audit_log'), /audit_log_immutable/)
+    await rejects(db.query('truncate public.admin_audit_log'), /audit_log_immutable/)
+  })
+
+  it('un admin ordinaire ne lit pas les profils en direct (prénom, ville) ; le propriétaire et le super_admin oui', async () => {
+    await asUser(ids.boss)
+    assert.equal((await rows('select first_name from public.profiles where id = $1', [ids.alice])).length, 0)
+    await asUser(ids.alice)
+    assert.equal((await rows('select first_name from public.profiles where id = $1', [ids.alice]))[0].first_name, 'Alice')
+    await asUser(ids.chief)
+    assert.equal((await rows('select first_name from public.profiles where id = $1', [ids.alice]))[0].first_name, 'Alice')
+  })
+
+  it('suspension : motif obligatoire, parties et salons refusés, retrait des classements, réactivation', async () => {
+    const eve = await addUser('eve', 'eve@test.ci', { pseudo: 'EveJoueuse' })
+    await playGame(eve, [cats.b, null, 2, 20])
+    await asAnon()
+    assert.ok((await rows('select * from public.get_leaderboard($1, null, 50)', ['all'])).some((r) => r.pseudo === 'EveJoueuse'))
+
+    await asUser(ids.alice)
+    await rejects(call('admin_set_player_status', eve, 'suspended', 'test'), /forbidden/)
+    await asUser(ids.boss)
+    await rejects(call('admin_set_player_status', eve, 'suspended', '  '), /reason_required/)
+    await rejects(call('admin_set_player_status', eve, 'banni', 'test'), /invalid_status/)
+    await rejects(call('admin_set_player_status', ids.boss, 'suspended', 'moi-même'), /cannot_change_own_status/)
+    await call('admin_set_player_status', eve, 'suspended', 'Pseudonyme et comportements inappropriés')
+
+    await asUser(eve)
+    await rejects(call('start_game', cats.b, null, 2, 20, null), /account_suspended/)
+    await rejects(call('create_match', 'duel', cats.b, null, 2, 20, null, null), /account_suspended/)
+    await asAnon()
+    assert.ok(!(await rows('select * from public.get_leaderboard($1, null, 50)', ['all'])).some((r) => r.pseudo === 'EveJoueuse'), 'absente du classement')
+    await asUser(ids.chief)
+    const listed = (await rows('select * from public.admin_list_users($1, 10, 0)', ['EveJoueuse']))[0]
+    assert.equal(listed.status, 'suspended')
+    assert.match(listed.suspended_reason, /inappropriés/)
+
+    await asUser(ids.boss)
+    await call('admin_set_player_status', eve, 'active')
+    await asUser(eve)
+    await call('start_game', cats.b, null, 2, 20, null)   // de nouveau autorisée
+    await asAnon()
+    assert.ok((await rows('select * from public.get_leaderboard($1, null, 50)', ['all'])).some((r) => r.pseudo === 'EveJoueuse'))
+  })
+
+  it('un administrateur suspendu perd ses droits ; seul le super_admin peut suspendre un administrateur', async () => {
+    const frank = await addUser('frank', 'frank@test.ci', { pseudo: 'FrankAdmin' })
+    await asUser(ids.chief)
+    await call('admin_set_role', frank, 'admin')
+    await asUser(frank)
+    assert.ok((await call('admin_dashboard_stats')).users > 0)
+    await asUser(ids.boss)
+    await rejects(call('admin_set_player_status', frank, 'suspended', 'test'), /forbidden/)
+    await asUser(ids.chief)
+    await call('admin_set_player_status', frank, 'suspended', 'Compte compromis')
+    await asUser(frank)
+    await rejects(call('admin_dashboard_stats'), /forbidden/)
+  })
+
+  it('pseudonyme inapproprié : remis à zéro, verrouillé, puis déblocable', async () => {
+    const gina = await addUser('gina', 'gina@test.ci', { pseudo: 'PseudoVilain' })
+    await asUser(ids.boss)
+    const neuf = await call('admin_reset_pseudo', gina, 'Pseudonyme injurieux')
+    assert.match(neuf, /^Servant[0-9a-f]{6}$/)
+    await asUser(gina)
+    assert.equal((await rows('select pseudo, pseudo_locked from public.profiles where id = $1', [gina]))[0].pseudo, neuf)
+    await rejects(db.query("update public.profiles set pseudo = 'PseudoVilain' where id = $1", [gina]), /pseudo_locked/)
+    await db.query("update public.profiles set city = 'Yamoussoukro' where id = $1", [gina])   // le reste du profil reste modifiable
+    await asUser(ids.boss)
+    await call('admin_unlock_pseudo', gina)
+    await asUser(gina)
+    await db.query("update public.profiles set pseudo = 'GinaRenommee' where id = $1", [gina])
+    await asUser(ids.chief)
+    const trace = (await rows("select * from public.admin_list_audit(50, 0, 'profiles', 'remis à zéro')"))[0]
+    assert.equal(trace.changes.avant, 'PseudoVilain')
+    assert.equal(trace.changes.motif, 'Pseudonyme injurieux')
+  })
+
+  it('limitation des abus : trop de parties en une heure sont refusées, les actions normales sont comptées', async () => {
+    const hugo = await addUser('hugo', 'hugo@test.ci', { pseudo: 'HugoRapide' })
+    await asUser(hugo)
+    await call('start_game', cats.b, null, 2, 20, null)
+    await asSuper()
+    assert.equal((await one("select hits from public.rate_limits where user_id = $1 and action = 'start_game'", [hugo])).hits, 1)
+    await db.query(`update public.rate_limits set hits = 100 where user_id = $1 and action = 'start_game'`, [hugo])
+    await asUser(hugo)
+    await rejects(call('start_game', cats.b, null, 2, 20, null), /rate_limited/)
+    // les compteurs ne sont accessibles à personne depuis le navigateur
+    await rejects(db.query('select * from public.rate_limits'), /permission denied/)
+    await asAnon()
+    await rejects(db.query('select * from public.rate_limits'), /permission denied/)
+    // une autre personne n'est pas affectée
+    await asUser(ids.alice)
+    await call('start_game', cats.b, null, 2, 20, null)
+    // la fenêtre suivante repart de zéro
+    await asSuper()
+    await db.query(`update public.rate_limits set window_start = ${windowStart} - interval '1 hour' where user_id = $1 and action = 'start_game'`, [hugo])
+    await asUser(hugo)
+    await call('start_game', cats.b, null, 2, 20, null)
+  })
+
+  it('les fonctions internes du journal et des limites ne sont pas appelables depuis le navigateur', async () => {
+    await asUser(ids.alice)
+    await rejects(call('_audit', 'x', 'y', 'z', 'faux', null), /permission denied/)
+    await rejects(call('_rate_limit', ids.alice, 'x', 1, 60), /permission denied/)
+    await rejects(call('_require_super_admin'), /permission denied/)
+  })
+})
+
 describe('Suppression de compte et dernier administrateur', () => {
   it('supprime le compte et toutes les données du joueur', async () => {
     await asUser(ids.dave)
@@ -1115,9 +1350,17 @@ describe('Suppression de compte et dernier administrateur', () => {
     assert.equal((await one('select count(*)::int as n from auth.users where id = $1', [ids.dave])).n, 0)
   })
 
-  it('le dernier administrateur ne peut pas supprimer son compte', async () => {
+  it('le dernier super_admin et le dernier administrateur ne peuvent pas supprimer leur compte', async () => {
+    await asUser(ids.chief)
+    await rejects(call('delete_my_account'), /last_super_admin/)
+    // un autre administrateur existe (boss) : le super_admin reste protégé en tant que DERNIER super_admin ;
+    // et si le super_admin n'existe plus, le dernier admin est protégé à son tour
+    await asSuper()
+    await db.query("update public.profiles set role = 'player' where id = $1", [ids.chief])
     await asUser(ids.boss)
     await rejects(call('delete_my_account'), /last_admin/)
+    await asSuper()
+    await call('bootstrap_super_admin', 'chief@test.ci')
   })
 })
 

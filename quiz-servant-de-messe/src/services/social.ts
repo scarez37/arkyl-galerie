@@ -149,7 +149,10 @@ interface RawProfile {
   parish: string | null
   city: string | null
   show_parish_public: boolean
-  role: 'player' | 'admin'
+  role: 'player' | 'admin' | 'super_admin'
+  status?: 'active' | 'suspended'
+  suspended_reason?: string | null
+  pseudo_locked?: boolean
   created_at: string
 }
 
@@ -161,13 +164,16 @@ export const mapProfile = (r: RawProfile): Profile => ({
   city: r.city,
   showParishPublic: r.show_parish_public,
   role: r.role,
+  status: r.status ?? 'active',
+  suspendedReason: r.suspended_reason ?? null,
+  pseudoLocked: r.pseudo_locked ?? false,
   createdAt: r.created_at,
 })
 
 export async function fetchProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await requireSupabase()
     .from('profiles')
-    .select('id,pseudo,first_name,parish,city,show_parish_public,role,created_at')
+    .select('id,pseudo,first_name,parish,city,show_parish_public,role,status,suspended_reason,pseudo_locked,created_at')
     .eq('id', userId)
     .maybeSingle()
   if (error) throw error
@@ -193,7 +199,7 @@ export async function updateProfile(userId: string, p: ProfilePatch): Promise<Pr
       show_parish_public: p.showParishPublic && !!p.parish,
     })
     .eq('id', userId)
-    .select('id,pseudo,first_name,parish,city,show_parish_public,role,created_at')
+    .select('id,pseudo,first_name,parish,city,show_parish_public,role,status,suspended_reason,pseudo_locked,created_at')
     .single()
   if (error) throw error
   return mapProfile(data as RawProfile)

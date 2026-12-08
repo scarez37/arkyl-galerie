@@ -34,10 +34,16 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:py-10">
       <h1 className="sr-only">Mon profil : {profile.pseudo}</h1>
+      {profile.status === 'suspended' && (
+        <Notice tone="warn" title="Votre compte est suspendu">
+          Vous ne pouvez plus lancer de partie et vous n’apparaissez plus dans les classements.
+          {profile.suspendedReason && <> Motif communiqué : « {profile.suspendedReason} ».</>} Pour toute question, contactez les responsables du quiz.
+        </Notice>
+      )}
       <ProgressPanel />
       <p className="flex flex-wrap items-center gap-2 text-sm text-night-500">
         Membre depuis le {formatDate(profile.createdAt)}
-        {profile.role === 'admin' && <Pill className="bg-night-900 text-gold-300 ring-gold-500/40">Administrateur</Pill>}
+        {profile.role !== 'player' && <Pill className="bg-night-900 text-gold-300 ring-gold-500/40">{profile.role === 'super_admin' ? 'Super administrateur' : 'Administrateur'}</Pill>}
       </p>
       <Tabs<Tab>
         label="Sections du profil"

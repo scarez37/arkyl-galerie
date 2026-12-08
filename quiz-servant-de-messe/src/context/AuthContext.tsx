@@ -21,7 +21,9 @@ interface AuthState {
   loading: boolean
   user: User | null
   profile: Profile | null
+  /** admin ou super_admin, compte actif (affichage seulement : le serveur re-vérifie tout) */
   isAdmin: boolean
+  isSuperAdmin: boolean
   signIn: (email: string, password: string) => Promise<void>
   /** Renvoie true si la session est ouverte tout de suite, false si une confirmation par e-mail est requise. */
   signUp: (d: SignUpData) => Promise<boolean>
@@ -92,7 +94,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       user: session?.user ?? null,
       profile,
-      isAdmin: profile?.role === 'admin',
+      isAdmin: (profile?.role === 'admin' || profile?.role === 'super_admin') && profile.status === 'active',
+      isSuperAdmin: profile?.role === 'super_admin' && profile.status === 'active',
       async signIn(email, password) {
         if (!supabase) throw new Error('not configured')
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })

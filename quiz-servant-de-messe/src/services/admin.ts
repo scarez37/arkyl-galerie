@@ -201,12 +201,16 @@ export interface AdminUser {
   parish: string | null
   city: string | null
   showParishPublic: boolean
-  role: 'player' | 'admin'
-  email: string
+  role: 'player' | 'admin' | 'super_admin'
+  /** null pour un administrateur ordinaire : l'e-mail est réservé au SUPER_ADMIN */
+  email: string | null
   createdAt: string
   lastSignInAt: string | null
   gamesPlayed: number
   totalPoints: number
+  status: 'active' | 'suspended'
+  suspendedReason: string | null
+  pseudoLocked: boolean
 }
 
 export async function listAdminUsers(search: string): Promise<AdminUser[]> {
@@ -218,12 +222,15 @@ export async function listAdminUsers(search: string): Promise<AdminUser[]> {
       parish: string | null
       city: string | null
       show_parish_public: boolean
-      role: 'player' | 'admin'
-      email: string
+      role: 'player' | 'admin' | 'super_admin'
+      email: string | null
       created_at: string
       last_sign_in_at: string | null
       games_played: number
       total_points: number
+      status: 'active' | 'suspended'
+      suspended_reason: string | null
+      pseudo_locked: boolean
     }[]
   >('admin_list_users', { p_search: search || null, p_limit: 100, p_offset: 0 })
   return rows.map((r) => ({
@@ -239,10 +246,69 @@ export async function listAdminUsers(search: string): Promise<AdminUser[]> {
     lastSignInAt: r.last_sign_in_at,
     gamesPlayed: Number(r.games_played),
     totalPoints: Number(r.total_points),
+    status: r.status,
+    suspendedReason: r.suspended_reason,
+    pseudoLocked: r.pseudo_locked,
   }))
 }
 
 export const setUserRole = (userId: string, role: 'player' | 'admin') => rpc<null>('admin_set_role', { p_user_id: userId, p_role: role })
+
+/** Suspend (motif obligatoire) ou réactive un compte. */
+export const setPlayerStatus = (userId: string, status: 'active' | 'suspended', reason?: string) =>
+  rpc<null>('admin_set_player_status', { p_user_id: userId, p_status: status, p_reason: reason ?? null })
+
+/** Remet à zéro un pseudonyme inapproprié ; renvoie le nouveau pseudonyme neutre. */
+export const resetPseudo = (userId: string, reason?: string) =>
+  rpc<string>('admin_reset_pseudo', { p_user_id: userId, p_reason: reason ?? null })
+
+export const unlockPseudo = (userId: string) => rpc<null>('admin_unlock_pseudo', { p_user_id: userId })
+
+export interface AuditEntry {
+  id: number
+  at: string
+  actorPseudo: string | null
+  actorRole: string | null
+  action: string
+  entity: string
+  entityId: string | null
+  summary: string
+  /** Détail avant / après (jamais de mot de passe ni d'e-mail) */
+  changes: Record<string, unknown> | null
+}
+
+/** Journal des actions d'administration (SUPER_ADMIN uniquement, contrôlé par le serveur). */
+export async function listAudit(opts: { entity?: string; search?: string; limit?: number; offset?: number } = {}): Promise<AuditEntry[]> {
+  const rows = await rpc<
+    {
+      id: number
+      at: string
+      actor_pseudo: string | null
+      actor_role: string | null
+      action: string
+      entity: string
+      entity_id: string | null
+      summary: string
+      changes: Record<string, unknown> | null
+    }[]
+  >('admin_list_audit', {
+    p_limit: opts.limit ?? 50,
+    p_offset: opts.offset ?? 0,
+    p_entity: opts.entity || null,
+    p_search: opts.search || null,
+  })
+  return rows.map((r) => ({
+    id: Number(r.id),
+    at: r.at,
+    actorPseudo: r.actor_pseudo,
+    actorRole: r.actor_role,
+    action: r.action,
+    entity: r.entity,
+    entityId: r.entity_id,
+    summary: r.summary,
+    changes: r.changes,
+  }))
+}
 
 export interface AdminResult {
   gameId: string

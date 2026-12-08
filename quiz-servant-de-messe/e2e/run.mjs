@@ -149,7 +149,7 @@ try {
   ok('anti-triche : start_game / get_game_state ne contiennent jamais les bonnes réponses')
   await shot(pa, '02-resultat')
 
-  const game = (await sql("select score, correct_count, wrong_count, status, mode from public.games g join public.profiles p on p.id = g.user_id where p.pseudo = $1", [A.pseudo]))[0]
+  const game = (await sql("select g.score, g.correct_count, g.wrong_count, g.status, g.mode from public.games g join public.profiles p on p.id = g.user_id where p.pseudo = $1", [A.pseudo]))[0]
   assert.equal(game.status, 'completed')
   assert.equal(game.correct_count, 4)
   assert.equal(game.wrong_count, 1)
@@ -315,7 +315,7 @@ try {
   await pa.goto(`${WEB}/admin`)
   await pa.getByRole('heading', { name: 'Tableau de bord' }).waitFor()
   await pa.getByText(/Contenu non validé en circulation/).waitFor()
-  ok('un administrateur (promu côté base) accède au tableau de bord ; l’alerte « contenu non validé » est affichée')
+  ok('un SUPER_ADMIN (attribué par la procédure serveur) accède au tableau de bord ; l’alerte « contenu non validé » est affichée')
   await shot(pa, '06-admin')
 
   await pa.goto(`${WEB}/admin/questions`)
@@ -348,7 +348,7 @@ try {
 
   await pa.goto(`${WEB}/admin/utilisateurs`)
   await pa.getByRole('cell', { name: new RegExp(B.email) }).waitFor()
-  ok('liste des utilisateurs (avec e-mails, réservée aux administrateurs)')
+  ok('liste des utilisateurs (avec e-mails, réservée au SUPER_ADMIN)')
   await pa.goto(`${WEB}/admin/resultats`)
   await pa.getByRole('cell', { name: B.pseudo }).first().waitFor()
   ok('résultats de tous les joueurs consultables')
@@ -366,6 +366,71 @@ try {
   await pa.getByText(/déjà été jouée/).waitFor()
   void firstRow
   ok('supprimer une question déjà jouée est refusé avec un message qui conseille de la désactiver')
+
+  console.log('\n— SUPER_ADMIN : journal, rôles, suspension —')
+  await pa.goto(`${WEB}/admin/journal`)
+  await pa.getByRole('heading', { name: 'Journal des actions' }).waitFor()
+  await pa.getByText(/Modification des réglages/).first().waitFor()
+  await pa.getByText(/Création de la question/).first().waitFor()
+  ok('le journal affiche les actions faites plus haut (réglages modifiés, question créée) avec leur auteur')
+  const forged1 = await sql("select count(*)::int as n from public.admin_audit_log where actor_pseudo = $1", [A.pseudo])
+  assert.ok(forged1[0].n >= 2)
+
+  await pa.goto(`${WEB}/admin/utilisateurs`)
+  const rowB = pa.getByRole('row', { name: new RegExp(B.pseudo) })
+  await rowB.getByRole('button', { name: 'Promouvoir admin' }).click()
+  await pa.getByRole('button', { name: 'Confirmer' }).click()
+  await pa.getByText(/Rôle modifié/).waitFor()
+  assert.equal((await sql('select role from public.profiles where pseudo = $1', [B.pseudo]))[0].role, 'admin')
+  ok('le SUPER_ADMIN promeut un joueur administrateur depuis l’interface')
+
+  // Bob est maintenant administrateur ordinaire : droits réduits, vérifiés côté serveur
+  await pb.goto(`${WEB}/admin/utilisateurs`)
+  await pb.getByText('Données minimales').waitFor()
+  assert.equal(await pb.getByRole('columnheader', { name: 'E-mail' }).count(), 0)
+  assert.equal(await pb.getByRole('link', { name: 'Journal' }).count(), 0)
+  assert.equal(await pb.getByText(B.email).count() + await pb.getByText(A.email).count(), 0, 'aucun e-mail visible pour un admin ordinaire')
+  await pb.goto(`${WEB}/admin/journal`)
+  await pb.getByText('Réservé au SUPER_ADMIN').waitFor()
+  const tokB = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: B.email, password: B.password }) })).json()
+  const HB = { authorization: `Bearer ${tokB.access_token}`, 'content-type': 'application/json' }
+  const audit = await fetch(`${API}/rest/v1/rpc/admin_list_audit`, { method: 'POST', headers: HB, body: '{}' })
+  assert.notEqual(audit.status, 200)
+  assert.match(JSON.stringify(await audit.json()), /forbidden/)
+  const setRole = await fetch(`${API}/rest/v1/rpc/admin_set_role`, { method: 'POST', headers: HB, body: JSON.stringify({ p_user_id: tok.user.id, p_role: 'player' }) })
+  assert.match(JSON.stringify(await setRole.json()), /forbidden/)
+  const rawProfiles = await (await fetch(`${API}/rest/v1/profiles?select=first_name,city`, { headers: HB })).json()
+  assert.equal(rawProfiles.length, 1, 'un admin ordinaire ne lit en direct que son propre profil')
+  ok('un administrateur ordinaire : pas d’e-mails, pas de journal, pas de gestion des rôles, pas de lecture des profils des autres (vérifié aussi en appelant l’API directement)')
+
+  // Suspension d'un compte : refus de jouer, message clair, classement, réactivation
+  await pa.goto(`${WEB}/admin/utilisateurs`)
+  await rowB.getByRole('button', { name: 'Suspendre' }).click()
+  await pa.getByRole('dialog').getByLabel(lab('Motif (obligatoire, conservé dans le journal)')).fill('Essai de suspension E2E')
+  await pa.getByRole('dialog').getByRole('button', { name: 'Suspendre' }).click()
+  await pa.getByText('Compte suspendu.').waitFor()
+  await pb.goto(`${WEB}/profil`)
+  await pb.getByText('Votre compte est suspendu').waitFor()
+  await pb.getByText(/Essai de suspension E2E/).waitFor()
+  const suspended = await fetch(`${API}/rest/v1/rpc/start_game`, { method: 'POST', headers: HB, body: JSON.stringify({ p_category_id: null, p_difficulty: null, p_question_count: 3, p_time_limit: 20, p_competition_id: null }) })
+  assert.match(JSON.stringify(await suspended.json()), /account_suspended/)
+  const lbSuspended = await (await fetch(`${API}/rest/v1/rpc/get_leaderboard`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ p_period: 'all', p_category_id: null, p_limit: 50 }) })).json()
+  assert.ok(!lbSuspended.some((r) => r.pseudo === B.pseudo), 'un compte suspendu disparaît du classement')
+  ok('un compte suspendu voit son motif, ne peut plus lancer de partie et disparaît du classement (vérifié côté serveur)')
+  await shot(pb, '06b-compte-suspendu')
+
+  await pa.goto(`${WEB}/admin/utilisateurs`)
+  await rowB.getByRole('button', { name: 'Réactiver' }).click()
+  await pa.getByRole('button', { name: 'Réactiver', exact: true }).last().click()
+  await pa.getByText('Compte réactivé.').waitFor()
+  await rowB.getByRole('button', { name: 'Retirer admin' }).click()
+  await pa.getByRole('button', { name: 'Confirmer' }).click()
+  await pa.getByText(/Rôle modifié/).waitFor()
+  await pa.goto(`${WEB}/admin/journal`)
+  await pa.getByText(/Suspension du compte/).first().waitFor()
+  await pa.getByText(/Rôle de « .+ » : joueur → administrateur/).first().waitFor()
+  ok('réactivation et retrait du rôle admin ; suspensions et changements de rôle figurent au journal')
+  await shot(pa, '06c-journal')
 
   console.log('\n— Championnat —')
   await pa.goto(`${WEB}/admin/competitions`)

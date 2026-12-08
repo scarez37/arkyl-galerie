@@ -42,6 +42,14 @@ const MESSAGES: [string, string][] = [
   ['invalid_role', 'Rôle inconnu.'],
   ['user_not_found', 'Utilisateur introuvable.'],
   ['last_admin', 'Vous êtes le dernier administrateur : nommez-en un autre avant de supprimer votre compte.'],
+  ['last_super_admin', 'Vous êtes le seul SUPER_ADMIN : le rôle doit d’abord être attribué à un autre compte (procédure serveur) avant la suppression.'],
+  ['cannot_change_super_admin', 'Le compte SUPER_ADMIN ne peut pas être modifié depuis le site.'],
+  ['cannot_change_own_status', 'Vous ne pouvez pas appliquer cette action à votre propre compte.'],
+  ['invalid_status', 'Statut de compte inconnu.'],
+  ['reason_required', 'Un motif d’au moins 3 caractères est obligatoire pour suspendre un compte.'],
+  ['account_suspended', 'Votre compte est suspendu : vous ne pouvez plus lancer de partie. Contactez les responsables du quiz.'],
+  ['pseudo_locked', 'Votre pseudonyme a été remis à zéro par un modérateur et ne peut plus être modifié pour le moment.'],
+  ['rate_limited', 'Trop d’actions en peu de temps. Patientez un peu avant de réessayer.'],
   // Messages de validation d'une question
   ['invalid_question', ''],
   // Authentification Supabase

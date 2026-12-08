@@ -33,7 +33,11 @@ export interface Profile {
   parish: string | null
   city: string | null
   showParishPublic: boolean
-  role: 'player' | 'admin'
+  role: 'player' | 'admin' | 'super_admin'
+  /** « suspended » : le compte ne peut plus jouer et n'apparaît plus dans les classements */
+  status: 'active' | 'suspended'
+  suspendedReason: string | null
+  pseudoLocked: boolean
   createdAt: string
 }
 

@@ -40,18 +40,33 @@ Garanties : le journal est **en ajout seul** (aucune modification, suppression n
 
 | Action | Limite (par compte) |
 | --- | --- |
-| Lancer des parties | 100 par heure |
+| Lancer des parties | 100 par heure (20 pour un invité) |
 | Créer des salons (duel / équipe) | 20 par heure, 10 ouverts en même temps |
 
 Dépassement : message « Trop d'actions en peu de temps ». Les compteurs sont en base (`rate_limits`), invisibles depuis le site. Pour modifier ces plafonds, éditez les fonctions `trg_rate_limit_games` et `trg_rate_limit_matches` dans une nouvelle migration.
 
 **Connexions, inscriptions et e-mails** : ces limites sont celles de **Supabase Auth**, à régler dans votre tableau de bord (section *Authentication* : limites de débit, et protection par CAPTCHA si vous constatez des inscriptions automatiques). L'intitulé exact des menus évolue : vérifiez-le dans votre projet.
 
+## Mode invité
+
+Un visiteur peut jouer sans compte (connexion anonyme Supabase, à activer : voir [GUIDE_SUPABASE.md](GUIDE_SUPABASE.md)). C'est une vraie partie sur le serveur, avec les mêmes règles, mais :
+
+- **aucun classement, aucune statistique publique, aucune liste d'administration** ne le compte ; il n'a ni profil, ni XP, ni badge ;
+- **pas de salon ni de championnat** (la base répond « compte requis », même si l'on appelle l'API directement) ;
+- **20 parties par heure** au plus ; un invité ne peut pas se « promouvoir » en compte normal ni modifier ses droits ;
+- il ne laisse **aucune donnée personnelle** : pseudonyme neutre `Invite…`, pas de prénom, de paroisse ni de ville ;
+- ses données sont **supprimées après 7 jours** (fonction `purge_guest_data`, à planifier).
+
+## Consentement à l'inscription
+
+La case « J'accepte… » est **obligatoire**. La version du texte acceptée (`CONSENT_VERSION` dans `src/lib/config.ts`) et la date sont enregistrées avec le compte. Changez cette version quand les règles du site ou la politique de confidentialité changent de façon importante. Les pages juridiques complètes (conditions, confidentialité) viendront dans la phase « Légal, mineurs et sauvegardes ».
+
 ## Anti-triche
 
 - Les bonnes réponses ne sont **jamais** envoyées au navigateur avant que le joueur ait répondu ; les joueurs ne peuvent pas lire les tables de questions.
 - Les **points, le bonus de rapidité et le chronomètre** sont calculés par le serveur ; une réponse tardive ne rapporte rien ; un joueur ne peut ni écrire un score ni toucher la partie d'un autre.
 - Un compte suspendu n'apparaît plus dans les classements.
+- **La banque de questions embarquée (avec ses réponses) n'est pas dans le site publié** dès que Supabase est configuré : elle ne sert qu'au mode démonstration hors ligne. La commande `npm run bundle:check` construit le site avec et sans Supabase et vérifie que les 100 questions et leurs bonnes réponses n'apparaissent que dans la version hors ligne ; elle tourne à chaque envoi de code (CI). Pour que cela s'applique, les variables `VITE_SUPABASE_*` doivent être présentes **au moment de la construction** (Vercel : *Redeploy* après les avoir ajoutées).
 
 ## Ce que ces protections ne couvrent pas
 

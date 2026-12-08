@@ -129,8 +129,8 @@ try {
   await pa.waitForURL(/\/jouer/)
   await pa.getByRole('link', { name: new RegExp(A.pseudo) }).first().waitFor()
   ok('inscription réussie, connexion automatique, pseudonyme affiché dans l’en-tête')
-  const profile = (await sql('select pseudo, role, parish, show_parish_public from public.profiles where pseudo = $1', [A.pseudo]))[0]
-  assert.deepEqual(profile, { pseudo: A.pseudo, role: 'player', parish: 'Paroisse Saint-Test', show_parish_public: true })
+  const profile = (await sql('select pseudo, role, parish, show_parish_public, is_guest, consent_version from public.profiles where pseudo = $1', [A.pseudo]))[0]
+  assert.deepEqual(profile, { pseudo: A.pseudo, role: 'player', parish: 'Paroisse Saint-Test', show_parish_public: true, is_guest: false, consent_version: '2026-1' })
   ok('le profil créé en base est un joueur (pas administrateur) avec le consentement enregistré')
 
   await pa.getByRole('radio', { name: '5', exact: true }).click()
@@ -516,6 +516,96 @@ try {
   await pm.waitForURL(/\/jouer/)
   ok('écran de question mobile : barre du bas masquée pendant la partie, bouton « Valider » visible et assez grand ; abandon confirmé')
   await mctx.close()
+
+  console.log('\n— Mode invité : jouer sans compte (partie sur le serveur, non classée) —')
+  const g = await newPlayer('Invité')
+  const pg = g.page
+  const guestLeaks = []
+  pg.on('response', async (r) => {
+    if (/rpc\/(start_game|get_game_state)/.test(r.url())) {
+      const t = await r.text().catch(() => '')
+      if (/is_correct|correct_option_ids/.test(t)) guestLeaks.push(r.url())
+    }
+  })
+  await pg.goto(`${WEB}/jouer`)
+  await pg.getByRole('button', { name: 'Jouer sans compte (non classé)' }).waitFor()
+  await pg.getByText(/Jouez sans compte, ou connectez-vous/).waitFor()
+  assert.equal(await pg.getByRole('button', { name: /démonstration/i }).count(), 0, 'le mode démonstration local ne doit pas être proposé quand Supabase est configuré')
+  ok('visiteur : « Jouer sans compte (non classé) » est proposé ; aucun mode démonstration local (la banque de questions n’est pas dans le site)')
+  await shot(pg, '10-jouer-visiteur')
+
+  // Si la connexion anonyme est désactivée sur le projet Supabase : message clair, pas de plantage
+  await fetch(`${API}/__test/anonymous?enabled=0`)
+  await pg.getByRole('radio', { name: '5', exact: true }).click()
+  await pg.getByRole('button', { name: 'Jouer sans compte (non classé)' }).click()
+  await pg.getByText(/Le mode invité n’est pas activé sur ce site/).waitFor()
+  assert.equal((await sql('select count(*)::int as n from public.profiles where is_guest'))[0].n, 0)
+  ok('connexion anonyme désactivée sur le projet : message lisible, aucun compte invité créé')
+  await fetch(`${API}/__test/anonymous?enabled=1`)
+
+  await pg.getByRole('button', { name: 'Jouer sans compte (non classé)' }).click()
+  await pg.waitForURL(/\/partie\//)
+  const guestPlayed = await playCurrentGame(pg, () => 'right', guestLeaks)
+  assert.equal(guestPlayed, 5)
+  await pg.waitForURL(/\/resultat\//)
+  await pg.getByText('Partie sans compte — calculée par le serveur, non classée').waitFor()
+  assert.deepEqual(guestLeaks, [], 'le serveur a révélé les bonnes réponses à un invité')
+  assert.equal(await pg.getByText(/\+\d+ XP/).count(), 0, 'un invité ne doit pas voir d’XP')
+  assert.equal(await pg.getByRole('link', { name: 'Voir le classement' }).count(), 0)
+  await pg.getByRole('link', { name: 'Créer un compte gratuit' }).waitFor()
+  ok('invité : 5 questions jouées sur le serveur (sans fuite des réponses) ; résultat « non classé », sans XP, avec invitation à créer un compte')
+  await shot(pg, '10b-resultat-invite')
+
+  const guest = (await sql("select p.id, p.pseudo, p.first_name, p.parish, p.consent_version, g.score, g.status from public.profiles p join public.games g on g.user_id = p.id where p.is_guest"))[0]
+  assert.match(guest.pseudo, /^Invite[0-9a-f]+$/)
+  assert.equal(guest.status, 'completed')
+  assert.ok(guest.score >= 50)
+  assert.equal(guest.first_name, null)
+  assert.equal(guest.parish, null)
+  assert.equal(guest.consent_version, null)
+  ok(`la partie de l’invité est enregistrée par le serveur (${guest.score} pts) sous un pseudonyme neutre, sans donnée personnelle`)
+
+  await pg.goto(`${WEB}/classement`)
+  await pg.getByRole('cell', { name: new RegExp(A.pseudo) }).waitFor()
+  assert.equal(await pg.getByText(guest.pseudo).count(), 0, 'l’invité apparaît au classement')
+  assert.equal((await sql("select (public.get_public_stats()->>'games')::int as n"))[0].n, (await sql("select count(*)::int as n from public.games g join public.profiles p on p.id = g.user_id where g.status = 'completed' and not p.is_guest"))[0].n)
+  ok('l’invité n’apparaît ni au classement ni dans les chiffres publics')
+
+  await pg.goto(`${WEB}/profil`)
+  await pg.waitForURL(/\/connexion/)
+  ok('un invité n’a pas de profil : la page « Mon profil » demande de se connecter')
+
+  // Appels directs à l'API avec le jeton de l'invité : salons et championnats refusés par la base
+  const guestToken = await pg.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.endsWith('-auth-token'))
+    return k ? JSON.parse(localStorage.getItem(k)).access_token : null
+  })
+  assert.ok(guestToken, 'jeton invité introuvable')
+  const GH = { authorization: `Bearer ${guestToken}`, 'content-type': 'application/json' }
+  const duel = await fetch(`${API}/rest/v1/rpc/create_match`, { method: 'POST', headers: GH, body: JSON.stringify({ p_mode: 'duel', p_category_id: null, p_difficulty: null, p_question_count: 3, p_time_limit: 20, p_title: null, p_team_names: null }) })
+  assert.notEqual(duel.status, 200)
+  assert.match(JSON.stringify(await duel.json()), /account_required/)
+  const promote = await fetch(`${API}/rest/v1/profiles?id=eq.${guest.id}`, { method: 'PATCH', headers: GH, body: JSON.stringify({ is_guest: false }) })
+  assert.ok([401, 403].includes(promote.status), `un invité a pu modifier son statut (${promote.status})`)
+  assert.equal((await sql('select is_guest from public.profiles where id = $1', [guest.id]))[0].is_guest, true)
+  ok('un invité ne peut ni créer de salon (compte requis) ni retirer lui-même son statut d’invité')
+  await g.ctx.close()
+
+  // Inscription : la case de consentement est obligatoire
+  const c = await newPlayer('Consentement')
+  const pc = c.page
+  await pc.goto(`${WEB}/inscription`)
+  await pc.getByLabel(lab('Pseudonyme')).fill(`Sans${stamp}`)
+  await pc.getByLabel(lab('Adresse e-mail')).fill(`sans.${stamp}@test.ci`)
+  await pc.getByLabel(lab('Mot de passe')).fill('motdepasse-solide-3')
+  await pc.getByLabel(lab('Confirmer le mot de passe')).fill('motdepasse-solide-3')
+  await pc.getByText('Pseudonyme disponible').waitFor()
+  await pc.getByRole('button', { name: 'Créer mon compte' }).click()
+  await pc.waitForTimeout(500)
+  assert.match(pc.url(), /\/inscription/)
+  assert.equal((await sql('select count(*)::int as n from public.profiles where pseudo = $1', [`Sans${stamp}`]))[0].n, 0)
+  ok('inscription sans accepter les règles : refusée, aucun compte créé')
+  await c.ctx.close()
 
   console.log('\n— Contrôle final —')
   assert.deepEqual(consoleErrors, [], `erreurs navigateur : ${consoleErrors.join(' | ')}`)

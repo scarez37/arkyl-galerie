@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, LOCAL_BANK_ENABLED } from '@/lib/config'
+import { isSupabaseConfigured } from '@/lib/config'
 import type { AppSettings, GameConfig } from '@/lib/types'
 import { findLocalResult, findSession, isLocalGameId, registerSession, type GameResultData, type GameSession } from './engine'
 import { fetchRemoteResult, resumeRemoteGame, startRemoteGame } from './remoteEngine'
@@ -6,7 +6,8 @@ import { UserFacingError } from '@/lib/errors'
 
 /** Partie de démonstration locale : uniquement si la banque embarquée fait partie du site (jamais avec Supabase configuré). */
 async function startLocalGame(config: GameConfig, settings: AppSettings): Promise<GameSession> {
-  if (LOCAL_BANK_ENABLED) return (await import('./localEngine')).createLocalSession(config, settings)
+  // __LOCAL_BANK__ est remplacé par vrai/faux à la construction : si faux, tout ce bloc (et la banque de questions) disparaît du site
+  if (__LOCAL_BANK__) return (await import('./localEngine')).createLocalSession(config, settings)
   throw new UserFacingError('Le mode démonstration n’est pas disponible sur ce site : les parties se jouent sur le serveur.')
 }
 

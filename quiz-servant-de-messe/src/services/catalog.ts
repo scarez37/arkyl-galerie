@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, isSupabaseConfigured, LOCAL_BANK_ENABLED } from '@/lib/config'
+import { DEFAULT_SETTINGS, isSupabaseConfigured } from '@/lib/config'
 import { UserFacingError } from '@/lib/errors'
 import { requireSupabase } from '@/lib/supabase'
 import type { AppSettings, Category, Difficulty } from '@/lib/types'
@@ -35,7 +35,7 @@ export interface Catalog {
 export async function loadCatalog(): Promise<Catalog> {
   if (!isSupabaseConfigured) {
     // La banque embarquée n'est chargée que pour le mode démonstration hors ligne
-    if (LOCAL_BANK_ENABLED) {
+    if (__LOCAL_BANK__) {
       const { localCategories } = await import('@/content/localBank')
       return { categories: localCategories(), settings: { ...DEFAULT_SETTINGS }, fromServer: false }
     }

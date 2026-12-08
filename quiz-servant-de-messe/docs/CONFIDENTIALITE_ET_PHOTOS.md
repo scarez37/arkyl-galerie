@@ -19,7 +19,8 @@ Les photos de `public/images/` montrent des servants de messe, **probablement mi
 | Paroisse (facultative) | Public, mais le classement des paroisses n'affiche une paroisse que si **au moins 2 joueurs** ont consenti à y apparaître |
 | Adresse e-mail, prénom, ville | **Jamais publics** ; visibles du seul **SUPER_ADMIN** (page Utilisateurs). Les administrateurs ordinaires ne voient que les pseudonymes et statistiques |
 | Parties, scores, XP, série | Visibles du joueur ; scores dans les classements sous le pseudonyme |
-| Consentement | Enregistré à l'inscription |
+| Consentement | Case obligatoire à l'inscription ; la **version du texte accepté et la date** sont enregistrées avec le compte |
+| Invité (jeu sans compte) | Aucune donnée personnelle (pseudonyme neutre `Invite…`) ; jamais dans les classements ; **supprimé après 7 jours** (à planifier : voir GUIDE_SUPABASE, section 6 bis) |
 
 - Le site n'utilise ni publicité ni traceur tiers ; les polices sont auto-hébergées.
 - Un joueur peut **supprimer son compte** depuis son profil (fonction `delete_my_account`).

@@ -21,3 +21,5 @@ jobs:
       # contenu + types + lint + tests unitaires + tests SQL (PostgreSQL en mémoire, sans compte Supabase)
       - run: npm run check
       - run: npm run build
+      # anti-triche : sans Supabase le site contient les questions (démonstration), AVEC Supabase il n'en contient aucune
+      - run: npm run bundle:check

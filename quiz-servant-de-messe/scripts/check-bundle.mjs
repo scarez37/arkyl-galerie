@@ -43,7 +43,7 @@ function build(label, env) {
   const js = files(out).filter((f) => /\.(js|css|html|json)$/.test(f))
   const text = js.map((f) => readFileSync(f, 'utf8')).join('\n')
   const found = probes.filter((p) => text.includes(p))
-  const chunk = files(out).filter((f) => /localBank|questions/i.test(f))
+  const chunk = files(out).filter((f) => /localBank|localEngine|questions\.json/i.test(f))
   return { out, found, chunk }
 }
 

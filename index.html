@@ -1626,9 +1626,9 @@
                 </div>
                 
                 <div class="form-group">
-                    <label>⚖️ Poids de l'œuvre (grammes)</label>
-                    <p style="font-size: 12px; opacity: 0.7; margin-bottom: 8px;">Utilisé pour calculer les frais de port La Poste. Inclure l'emballage de protection estimé.</p>
-                    <input type="number" id="artwork-weight" min="0" step="1" placeholder="Ex: 2500 (= 2,5 kg)">
+                    <label for="artwork-weight">⚖️ Poids du colis (grammes) *</label>
+                    <p style="font-size: 12px; opacity: 0.7; margin-bottom: 8px;">Obligatoire : sert à calculer les frais La Poste (normes : 30 kg maximum). Inclure l'emballage de protection.</p>
+                    <input type="number" id="artwork-weight" min="1" max="100000" step="1" inputmode="numeric" required placeholder="Ex: 2500 (= 2,5 kg)">
                     <p style="font-size: 11px; opacity: 0.5; margin-top: 4px;">💡 Conseil : toile 40×50 cm ≈ 800g · Sculpture ≈ 3000-10000g · Photo encadrée ≈ 1500g</p>
                 </div>
                 

@@ -18,7 +18,7 @@ $uri  = str_replace("\0", '', urldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/'
 $blocked = '~(^|/)(\.[^/]|vendor/|supabase/|scripts/|docs/|node_modules/)'
          . '|\.(sql|md|lock|ya?ml|sh|log|env|bak|dockerignore|gitignore)$'
          . '|(^|/)(composer\.json|vercel\.json|Dockerfile|router\.php|db_config\.php|bootstrap\.php|auth_helper\.php'
-         . '|cors_helper\.php|cors_init\.php|notify_helpers\.php|stripe_order_helper\.php|push_helper\.php|mail_helper\.php)$~i';
+         . '|cors_helper\.php|cors_init\.php|notify_helpers\.php|stripe_order_helper\.php|push_helper\.php|mail_helper\.php|livraison_helper\.php)$~i';
 if (preg_match($blocked, $uri)) {
     http_response_code(404);
     echo 'Not found';

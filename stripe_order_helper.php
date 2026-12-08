@@ -10,6 +10,7 @@
 
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/notify_helpers.php';
+require_once __DIR__ . '/livraison_helper.php';
 
 /**
  * Crée la commande (lignes, œuvres vendues, timeline, panier vidé) si elle n'existe pas encore.
@@ -62,15 +63,42 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
         return ['status' => 'exists', 'order_id' => (int) $row['id'], 'order_number' => $row['order_number'], 'reason' => null];
     }
 
-    // Contenu du panier + artiste de chaque œuvre
-    $cartStmt = $db->prepare("
-        SELECT c.quantity, c.artwork_id, a.title, a.price, a.image_url, a.artist_name, a.artist_id
-        FROM cart c
-        INNER JOIN artworks a ON c.artwork_id = a.id
-        WHERE c.user_id = :user_id
-    ");
-    $cartStmt->execute([':user_id' => $user_id]);
-    $cartItems = $cartStmt->fetchAll(PDO::FETCH_ASSOC);
+    arkylLivEnsureTables($db);
+
+    // Œuvres payées : celles du panier choisi (« id:quantité » dans la session Stripe).
+    // Anciennes sessions sans cette liste : tout le panier du client, comme avant.
+    $payees = [];
+    foreach (array_filter(explode(',', (string) ($meta->items ?? ''))) as $part) {
+        [$aid, $q] = array_pad(explode(':', $part, 2), 2, 1);
+        if ((int) $aid > 0) {
+            $payees[] = ['artwork_id' => (int) $aid, 'quantity' => max(1, (int) $q)];
+        }
+    }
+    if ($payees) {
+        $cartItems = arkylLivOeuvres($db, $payees);
+    } else {
+        $cartStmt = $db->prepare("
+            SELECT c.quantity, c.artwork_id, a.title, a.price, a.image_url, a.artist_name, a.artist_id
+            FROM cart c
+            INNER JOIN artworks a ON c.artwork_id = a.id
+            WHERE c.user_id = :user_id
+        ");
+        $cartStmt->execute([':user_id' => $user_id]);
+        $cartItems = $cartStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Choix de livraison enregistré au moment du paiement (adresse, compagnie, gare, rendez-vous…)
+    $details = [];
+    $dStmt = $db->prepare('SELECT details FROM checkout_livraison WHERE order_number = :n');
+    $dStmt->execute([':n' => $order_id]);
+    if ($raw = $dStmt->fetchColumn()) {
+        $details = json_decode((string) $raw, true) ?: [];
+    }
+    $mode = in_array($details['mode'] ?? $shipping_mode, ARKYL_LIV_MODES, true) ? ($details['mode'] ?? $shipping_mode) : 'poste';
+    $shipping_label = arkylLivLibelle($mode) . (!empty($details['compagnie']) ? ' — ' . $details['compagnie'] : '');
+    $rdv = ($mode === 'mainpropre' && !empty($details['rdv']['lieu']) && !empty($details['rdv']['date'])) ? $details['rdv'] : null;
+    $statutDepart = $mode === 'mainpropre' ? ($rdv ? 'Rendez-vous proposé' : 'Rendez-vous à fixer') : 'En préparation';
+
     if (empty($cartItems)) {
         error_log("ARKYL commande — panier vide pour user_id=$user_id, order_id=$order_id");
         return ['status' => 'skipped', 'order_id' => null, 'order_number' => $order_id, 'reason' => 'empty_cart'];
@@ -82,7 +110,7 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
     }
     $tax_fcfa          = round($subtotal_fcfa * 0.18);
     $total_fcfa        = $subtotal_fcfa + $shipping_cost;
-    $auto_release_date = (new DateTime())->modify('+21 days')->format('Y-m-d H:i:s');
+    $auto_release_date = (new DateTime())->modify('+5 days')->format('Y-m-d H:i:s');
 
     $db->beginTransaction();
     try {
@@ -92,13 +120,13 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
                 artist_id, status, escrow_status, escrow_auto_release_date,
                 subtotal, tax, shipping_cost, shipping_name, shipping_address,
                 payment_method, total, commission_amount, artist_payout,
-                stripe_session_id, created_at
+                stripe_session_id, created_at, shipping_mode, shipping_details
             ) VALUES (
                 :order_number, :user_id, :user_name, :user_email,
-                :artist_id, 'En préparation', 'payée_en_attente', :auto_release_date,
+                :artist_id, :statut, 'payée_en_attente', :auto_release_date,
                 :subtotal, :tax, :shipping_cost, :shipping_name, :shipping_address,
                 :payment_method, :total, :commission_amount, :artist_payout,
-                :stripe_session_id, CURRENT_TIMESTAMP
+                :stripe_session_id, CURRENT_TIMESTAMP, :shipping_mode, :shipping_details
             ) RETURNING id
         ");
         $insertOrder->execute([
@@ -111,7 +139,10 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
             ':subtotal'          => $subtotal_fcfa,
             ':tax'               => $tax_fcfa,
             ':shipping_cost'     => $shipping_cost,
-            ':shipping_name'     => $shipping_mode,
+            ':shipping_name'     => $shipping_label,
+            ':shipping_mode'     => $mode,
+            ':shipping_details'  => $details ? json_encode($details, JSON_UNESCAPED_UNICODE) : null,
+            ':statut'            => $statutDepart,
             ':shipping_address'  => $shipping_address,
             ':payment_method'    => $payment_method,
             ':total'             => $total_fcfa,
@@ -144,10 +175,24 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
 
         $db->prepare("
             INSERT INTO order_timeline (order_id, status, note, updated_by_role)
-            VALUES (:order_id, 'En préparation', 'Commande créée — paiement Stripe validé', 'system')
-        ")->execute([':order_id' => $newId]);
+            VALUES (:order_id, :statut, :note, 'system')
+        ")->execute([':order_id' => $newId, ':statut' => $statutDepart,
+                     ':note' => 'Commande créée — paiement Stripe validé · ' . $shipping_label]);
 
-        $db->prepare('DELETE FROM cart WHERE user_id = :user_id')->execute([':user_id' => $user_id]);
+        // Main propre : le lieu et l'heure proposés au paiement deviennent la 1re proposition de rendez-vous
+        if ($rdv) {
+            $db->prepare("INSERT INTO order_rdv (order_id, lieu, gps, rdv_at) VALUES (:o, :l, :g, :d)")
+               ->execute([':o' => $newId, ':l' => $rdv['lieu'], ':g' => $rdv['gps'] ?? '', ':d' => $rdv['date']]);
+        }
+
+        // Panier : on retire seulement les œuvres payées (les paniers des autres artistes restent)
+        if ($payees) {
+            $ids = implode(',', array_map(fn($p) => (int) $p['artwork_id'], $payees));
+            $db->prepare("DELETE FROM cart WHERE user_id = :user_id AND artwork_id IN ($ids)")->execute([':user_id' => $user_id]);
+        } else {
+            $db->prepare('DELETE FROM cart WHERE user_id = :user_id')->execute([':user_id' => $user_id]);
+        }
+        $db->prepare('DELETE FROM checkout_livraison WHERE order_number = :n')->execute([':n' => $order_id]);
 
         $db->commit();
     } catch (PDOException $e) {
@@ -166,7 +211,7 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
 
     try {
         notifyArtists($db, $newId, $order_id, $cartItems, $user_name ?: $user_email,
-                      $subtotal_fcfa + $shipping_cost, $shipping_address, $shipping_mode);
+                      $subtotal_fcfa + $shipping_cost, $shipping_address, $shipping_label, $details);
     } catch (Throwable $e) {
         error_log('ARKYL notifyArtists : ' . $e->getMessage());
     }
@@ -176,7 +221,12 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
     arkylNotifyClient($db, ['id' => $newId, 'order_number' => $order_id, 'user_id' => $user_id, 'user_email' => $user_email, 'user_name' => $user_name],
         'paid', '✅ Commande confirmée — ' . $order_id,
         'Merci ! Votre paiement de ' . $montant . ' FCFA est bien reçu. Il reste sécurisé par ARKYL jusqu\'à la réception de votre œuvre. '
-        . 'L\'artiste prépare l\'expédition : vous serez prévenu(e) à chaque étape.');
+        . [
+            'poste'      => 'L\'artiste prépare l\'envoi par La Poste : vous serez prévenu(e) à chaque étape.',
+            'transport'  => 'L\'artiste dépose le colis chez ' . ($details['compagnie'] ?? 'la compagnie') . ' : vous serez prévenu(e) dès le dépôt.',
+            'yango'      => 'L\'artiste vous envoie l\'œuvre par Yango : vous paierez la course directement au livreur à l\'arrivée.',
+            'mainpropre' => 'L\'artiste va répondre à votre proposition de rendez-vous : suivez-la dans « Mes commandes ».',
+        ][$mode]);
     arkylNotifyAdmins($db, '🛒 Nouvelle commande — ' . $order_id,
         ($user_name ?: 'Un client') . ' a payé ' . $montant . ' FCFA (' . count($cartItems) . ' œuvre(s)). Les fonds sont en séquestre jusqu\'à la réception.',
         true, 'new_order-' . $order_id);

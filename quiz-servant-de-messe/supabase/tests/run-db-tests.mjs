@@ -1338,6 +1338,173 @@ describe('Gouvernance : SUPER_ADMIN, journal, joueurs, abus', () => {
   })
 })
 
+describe('Mode invité et consentement', () => {
+  const windowStart = "to_timestamp(floor(extract(epoch from now()) / 3600) * 3600)"
+  async function addGuest(key, meta = {}) {
+    await asSuper()
+    const u = await one('insert into auth.users (raw_user_meta_data, is_anonymous) values ($1, true) returning id', [JSON.stringify(meta)])
+    ids[key] = u.id
+    return u.id
+  }
+
+  it('un invité reçoit un profil « Invite… » sans aucune donnée personnelle, même si des métadonnées sont glissées', async () => {
+    const g = await addGuest('guest1', { pseudo: 'Pirate', first_name: 'Jean', parish: 'Saint Jean', city: 'Abidjan', show_parish_public: true, consent_version: '2099' })
+    await asSuper()
+    const p = await one('select * from public.profiles where id = $1', [g])
+    assert.equal(p.is_guest, true)
+    assert.match(p.pseudo, /^Invite[0-9a-f]+$/)
+    assert.equal(p.first_name, null)
+    assert.equal(p.parish, null)
+    assert.equal(p.city, null)
+    assert.equal(p.show_parish_public, false)
+    assert.equal(p.consent_version, null)
+    assert.equal(p.role, 'player')
+  })
+
+  it('un compte normal enregistre la version du texte accepté et la date', async () => {
+    const u = await addUser('cons1', 'cons1@test.ci', { pseudo: 'Consentant', consent_version: '2026-1' })
+    const n = await addUser('cons2', 'cons2@test.ci', { pseudo: 'SansConsent' })
+    await asSuper()
+    const a = await one('select is_guest, consent_version, consent_at from public.profiles where id = $1', [u])
+    assert.equal(a.is_guest, false)
+    assert.equal(a.consent_version, '2026-1')
+    assert.ok(a.consent_at)
+    const b = await one('select consent_version, consent_at from public.profiles where id = $1', [n])
+    assert.equal(b.consent_version, null)
+    assert.equal(b.consent_at, null)
+  })
+
+  it('accept_consent : enregistre la version, refuse le vide et les invités, exige d’être connecté', async () => {
+    await asUser(ids.cons2)
+    await call('accept_consent', '2026-1')
+    await asSuper()
+    const b = await one('select consent_version, consent_at from public.profiles where id = $1', [ids.cons2])
+    assert.equal(b.consent_version, '2026-1')
+    assert.ok(b.consent_at)
+    await asUser(ids.cons2)
+    await rejects(call('accept_consent', '  '), /invalid_consent_version/)
+    await rejects(call('accept_consent', null), /invalid_consent_version/)
+    await asUser(ids.guest1)
+    await rejects(call('accept_consent', '2026-1'), /account_required/)
+    await asAnon()
+    await rejects(call('accept_consent', '2026-1'), /permission denied/)
+  })
+
+  it('personne ne peut se retirer le statut d’invité ni forger un consentement par une mise à jour directe', async () => {
+    await asUser(ids.guest1)
+    await rejects(db.query("update public.profiles set is_guest = false where id = $1", [ids.guest1]), /permission denied/)
+    await asUser(ids.cons1)
+    await rejects(db.query("update public.profiles set consent_version = 'x' where id = $1", [ids.cons1]), /permission denied/)
+    await rejects(db.query("update public.profiles set consent_at = now() where id = $1", [ids.cons1]), /permission denied/)
+  })
+
+  it('un invité joue une vraie partie côté serveur, avec les mêmes règles de score', async () => {
+    const { game, fin } = await playGame(ids.guest1, [cats.b, null, 3, 20])
+    assert.equal(fin.correct_count, 3)
+    assert.ok(fin.score >= 30)
+    await asSuper()
+    const g = await one('select status, user_id from public.games where id = $1', [game.game_id])
+    assert.equal(g.status, 'completed')
+    assert.equal(g.user_id, ids.guest1)
+  })
+
+  it('un invité n’apparaît dans aucun classement, aucun chiffre public ni la liste des utilisateurs', async () => {
+    await asUser(ids.alice)
+    await playGame(ids.alice, [cats.b, null, 2, 20])
+    await asUser(ids.alice)
+    const board = await rows("select * from public.get_leaderboard('all', null, 50)")
+    const names = board.map((r) => r.pseudo)
+    assert.ok(names.includes('Alice_S'))
+    assert.ok(!names.some((n) => /^Invite/.test(n)), `un invité figure au classement : ${names}`)
+    const rank = await call('get_my_rank', 'all', null)
+    assert.equal(rank.total_players, board.length)
+    await asUser(ids.guest1)
+    assert.equal((await call('get_my_rank', 'all', null)).rank, null)
+
+    // chiffres publics : seules les parties de vrais comptes sont comptées
+    await asSuper()
+    const real = await one("select count(*)::int as n from public.games g join public.profiles p on p.id = g.user_id where g.status = 'completed' and not p.is_guest")
+    const all = await one("select count(*)::int as n from public.games where status = 'completed'")
+    assert.ok(all.n > real.n, 'le jeu de test doit contenir au moins une partie d’invité')
+    await asAnon()
+    assert.equal((await call('get_public_stats')).games, real.n)
+
+    // administration : ni la liste des joueurs ni les chiffres clés ne comptent les invités
+    await asUser(ids.chief)
+    const list = await rows('select pseudo from public.admin_list_users(null, 200, 0)')
+    assert.ok(!list.some((r) => /^Invite/.test(r.pseudo)))
+    await asSuper()
+    const humans = (await one('select count(*)::int as n from public.profiles where not is_guest')).n
+    await asUser(ids.chief)
+    assert.equal((await call('admin_dashboard_stats')).users, humans)
+  })
+
+  it('un invité ne peut ni créer ni rejoindre un salon, ni jouer un championnat (compte requis)', async () => {
+    await asUser(ids.guest1)
+    await rejects(call('create_match', 'duel', cats.b, null, 2, 20, null, null), /account_required/)
+    // un salon créé par un vrai joueur : l'invité ne peut pas le rejoindre
+    await asUser(ids.alice)
+    const m = await call('create_match', 'duel', cats.b, null, 2, 20, null, null)
+    await asUser(ids.guest1)
+    await rejects(call('join_match', m.code, null), /account_required/)
+    // championnat : le tirage existe déjà (créé plus haut), l'invité ne peut pas y participer
+    await asUser(ids.boss)
+    const comp = await call('admin_save_competition', {
+      title: 'Championnat ouvert aux comptes', category_id: cats.b, question_count: 2, time_limit_seconds: 20,
+      starts_at: new Date(Date.now() - 3600_000).toISOString(), ends_at: new Date(Date.now() + 3600_000).toISOString(),
+      max_attempts: 2, is_published: true,
+    })
+    await asUser(ids.alice)
+    await call('start_game', null, null, null, null, comp.id)       // un vrai compte peut jouer ce championnat
+    await asUser(ids.guest1)
+    await rejects(call('start_game', null, null, null, null, comp.id), /account_required/)
+  })
+
+  it('un invité est limité à 20 parties par heure (100 pour un compte)', async () => {
+    const g = await addGuest('guest2')
+    await asUser(g)
+    await call('start_game', cats.b, null, 2, 20, null)
+    await asSuper()
+    await db.query("update public.rate_limits set hits = 20 where user_id = $1 and action = 'start_game'", [g])
+    assert.equal((await one("select hits from public.rate_limits where user_id = $1 and action = 'start_game'", [g])).hits, 20)
+    await asUser(g)
+    await rejects(call('start_game', cats.b, null, 2, 20, null), /rate_limited/)
+    // un compte normal à 20 parties n'est pas limité
+    await asUser(ids.alice)
+    await asSuper()
+    await db.query(`insert into public.rate_limits (user_id, action, window_start, hits) values ($1, 'start_game', ${windowStart}, 20)
+                    on conflict (user_id, action, window_start) do update set hits = 20`, [ids.alice])
+    await asUser(ids.alice)
+    await call('start_game', cats.b, null, 2, 20, null)
+  })
+
+  it('purge_guest_data : supprime les invités de plus de N jours et leurs parties, jamais les vrais comptes', async () => {
+    const old = await addGuest('guestOld')
+    await playGame(old, [cats.b, null, 2, 20])
+    await asSuper()
+    await db.query("update auth.users set created_at = now() - interval '8 days' where id = $1", [old])
+    // un VRAI compte tout aussi ancien ne doit pas être touché
+    await db.query("update auth.users set created_at = now() - interval '400 days' where id = $1", [ids.cons1])
+    const recent = ids.guest2
+    const n = await call('purge_guest_data', 7)
+    assert.equal(n, 1)
+    assert.equal((await one('select count(*)::int as n from auth.users where id = $1', [old])).n, 0)
+    assert.equal((await one('select count(*)::int as n from public.profiles where id = $1', [old])).n, 0)
+    assert.equal((await one('select count(*)::int as n from public.games where user_id = $1', [old])).n, 0)
+    assert.equal((await one('select count(*)::int as n from auth.users where id = $1', [recent])).n, 1)
+    assert.equal((await one('select count(*)::int as n from auth.users where id = $1', [ids.cons1])).n, 1)
+    await rejects(call('purge_guest_data', 0), /invalid_days/)
+    await rejects(call('purge_guest_data', null), /invalid_days/)
+  })
+
+  it('purge_guest_data n’est appelable par aucun rôle du site (ni la clé service_role)', async () => {
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      await as(role, role === 'authenticated' ? ids.alice : null)
+      await rejects(call('purge_guest_data', 7), /permission denied/)
+    }
+  })
+})
+
 describe('Suppression de compte et dernier administrateur', () => {
   it('supprime le compte et toutes les données du joueur', async () => {
     await asUser(ids.dave)

@@ -1,10 +1,19 @@
-import { isSupabaseConfigured } from '@/lib/config'
+import { isSupabaseConfigured, LOCAL_BANK_ENABLED } from '@/lib/config'
 import type { AppSettings, GameConfig } from '@/lib/types'
 import { findLocalResult, findSession, isLocalGameId, registerSession, type GameResultData, type GameSession } from './engine'
 import { fetchRemoteResult, resumeRemoteGame, startRemoteGame } from './remoteEngine'
 import { UserFacingError } from '@/lib/errors'
 
-/** Démarre une partie solo : officielle si Supabase est configuré (et le joueur connecté), sinon démonstration locale. */
+/** Partie de démonstration locale : uniquement si la banque embarquée fait partie du site (jamais avec Supabase configuré). */
+async function startLocalGame(config: GameConfig, settings: AppSettings): Promise<GameSession> {
+  if (LOCAL_BANK_ENABLED) return (await import('./localEngine')).createLocalSession(config, settings)
+  throw new UserFacingError('Le mode démonstration n’est pas disponible sur ce site : les parties se jouent sur le serveur.')
+}
+
+/**
+ * Démarre une partie solo : sur le serveur (« online », joueur connecté OU invité) ou, sans Supabase,
+ * en démonstration locale non officielle.
+ */
 export async function startSoloGame(config: GameConfig, settings: AppSettings, online: boolean): Promise<GameSession> {
   const session = online
     ? await startRemoteGame({
@@ -14,7 +23,7 @@ export async function startSoloGame(config: GameConfig, settings: AppSettings, o
         timeLimit: config.timeLimit,
         competitionId: config.competitionId,
       })
-    : (await import('./localEngine')).createLocalSession(config, settings)
+    : await startLocalGame(config, settings)
   registerSession(session)
   return session
 }

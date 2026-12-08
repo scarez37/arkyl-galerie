@@ -49,6 +49,10 @@ const MESSAGES: [string, string][] = [
   ['reason_required', 'Un motif d’au moins 3 caractères est obligatoire pour suspendre un compte.'],
   ['account_suspended', 'Votre compte est suspendu : vous ne pouvez plus lancer de partie. Contactez les responsables du quiz.'],
   ['pseudo_locked', 'Votre pseudonyme a été remis à zéro par un modérateur et ne peut plus être modifié pour le moment.'],
+  ['account_required', 'Cette fonction demande un compte gratuit. Créez-en un pour jouer les championnats et les salons.'],
+  ['invalid_consent_version', 'Version du texte à accepter inconnue. Rechargez la page puis réessayez.'],
+  ['anonymous_provider_disabled', 'Le mode invité n’est pas activé sur ce site. Créez un compte gratuit pour jouer.'],
+  ['Anonymous sign-ins are disabled', 'Le mode invité n’est pas activé sur ce site. Créez un compte gratuit pour jouer.'],
   ['rate_limited', 'Trop d’actions en peu de temps. Patientez un peu avant de réessayer.'],
   // Messages de validation d'une question
   ['invalid_question', ''],

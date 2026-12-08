@@ -87,15 +87,26 @@ export async function startMockSupabase({ port = 54321, quiet = true } = {}) {
   }
 
   // ── Auth (GoTrue simplifié) ────────────────────────────────────────────────
-  const userJson = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, email_confirmed_at: u.created_at, app_metadata: { provider: 'email' }, user_metadata: u.raw_user_meta_data ?? {}, identities: [{ id: u.id, provider: 'email' }], created_at: u.created_at })
+  const userJson = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email ?? '', email_confirmed_at: u.email ? u.created_at : undefined, is_anonymous: !!u.is_anonymous, app_metadata: { provider: u.is_anonymous ? 'anonymous' : 'email' }, user_metadata: u.raw_user_meta_data ?? {}, identities: u.is_anonymous ? [] : [{ id: u.id, provider: 'email' }], created_at: u.created_at })
   const session = (u) => {
     const refresh = randomUUID()
     refreshTokens.set(refresh, u.id)
     return { access_token: makeToken(u.id), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: refresh, user: userJson(u) }
   }
 
+  let anonymousEnabled = true   // réglage « Allow anonymous sign-ins » (modifiable par /__test/anonymous)
+
   async function auth(req, res, path, body, url) {
     if (path === '/auth/v1/signup' && req.method === 'POST') {
+      if (!body.email && !body.phone) {
+        // Connexion anonyme (supabase.auth.signInAnonymously) : pas d'e-mail, pas de mot de passe
+        if (!anonymousEnabled) return send(res, 422, { code: 422, error_code: 'anonymous_provider_disabled', msg: 'Anonymous sign-ins are disabled' })
+        const g = await serial(async () => {
+          await db.exec('reset role')
+          return (await db.query('insert into auth.users (raw_user_meta_data, is_anonymous) values ($1, true) returning *', [JSON.stringify(body.data ?? {})])).rows[0]
+        })
+        return send(res, 200, session(g))
+      }
       const email = String(body.email ?? '').toLowerCase()
       if (!/^\S+@\S+\.\S+$/.test(email)) return send(res, 422, { code: 422, error_code: 'validation_failed', msg: 'Unable to validate email address: invalid format' })
       if ((body.password ?? '').length < 6) return send(res, 422, { code: 422, error_code: 'weak_password', msg: 'Password should be at least 6 characters.' })
@@ -301,6 +312,10 @@ export async function startMockSupabase({ port = 54321, quiet = true } = {}) {
           else await db.query('select public.bootstrap_super_admin($1)', [email])
         })
         return send(res, 200, { ok: true })
+      }
+      if (url.pathname === '/__test/anonymous') {
+        anonymousEnabled = url.searchParams.get('enabled') !== '0'
+        return send(res, 200, { ok: true, enabled: anonymousEnabled })
       }
       if (url.pathname === '/__test/correct') {
         // Bonnes réponses d'une question (par énoncé) — pour que le test E2E puisse répondre juste

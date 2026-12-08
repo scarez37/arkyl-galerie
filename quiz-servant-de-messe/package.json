@@ -18,6 +18,7 @@
     "e2e": "node e2e/run.mjs",
     "db:mock": "node supabase/tests/mock-supabase.mjs",
     "db:bundle": "node scripts/bundle-sql.mjs",
+    "bundle:check": "node scripts/check-bundle.mjs",
     "check": "npm run content:check && npm run typecheck && npm run lint && npm test && npm run db:test"
   },
   "dependencies": {

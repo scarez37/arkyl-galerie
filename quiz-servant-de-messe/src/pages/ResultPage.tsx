@@ -1,10 +1,11 @@
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { Award, BarChart3, Clock, PartyPopper, RotateCcw, Swords, Trophy, WifiOff, Zap } from 'lucide-react'
+import { Award, BarChart3, Clock, PartyPopper, RotateCcw, Swords, Trophy, UserPlus, WifiOff, Zap } from 'lucide-react'
 import { XpBar } from '@/components/game/XpBar'
 import { ReviewList } from '@/components/quiz/ReviewList'
 import { LinkButton } from '@/components/ui/Button'
 import { ErrorBox, Notice, Spinner } from '@/components/ui/Feedback'
 import { Card, ProgressBar, Stat } from '@/components/ui/Misc'
+import { useAuth } from '@/context/AuthContext'
 import { useCatalog } from '@/context/CatalogContext'
 import { useAsync } from '@/hooks/useAsync'
 import { formatDuration, formatPercent } from '@/lib/format'
@@ -23,10 +24,13 @@ function verdict(percent: number): { title: string; text: string } {
 export default function ResultPage() {
   const { gameId = '' } = useParams()
   const { categoryById } = useCatalog()
+  const { guest } = useAuth()
   const { data, loading, error, reload } = useAsync(() => loadResult(gameId), gameId)
   const justFinished = !!(useLocation().state as { justFinished?: boolean } | null)?.justFinished
-  // XP et niveau : toujours lus sur le serveur, et seulement pour une partie officielle
-  const progress = useAsync(fetchProgress, `xp-${gameId}`, !!data?.official)
+  // Un invité joue sur le serveur mais n'est pas classé : ni XP, ni classement, ni statistiques
+  const ranked = !!data?.official && !guest
+  // XP et niveau : toujours lus sur le serveur, et seulement pour une partie officielle d'un compte
+  const progress = useAsync(fetchProgress, `xp-${gameId}`, ranked)
 
   if (loading) return <Spinner label="Chargement de votre résultat…" />
   if (error || !data)
@@ -60,10 +64,12 @@ export default function ResultPage() {
         <p className="mt-2 text-sm text-night-200">{categoryName} · {levelName(data.difficulty)}</p>
         <p
           className={`mx-auto mt-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm font-semibold ${
-            data.official ? 'bg-emerald-500/20 text-emerald-200' : 'bg-gold-500/20 text-gold-200'
+            ranked ? 'bg-emerald-500/20 text-emerald-200' : 'bg-gold-500/20 text-gold-200'
           }`}
         >
-          {data.official ? (
+          {guest ? (
+            <>Partie sans compte — calculée par le serveur, non classée</>
+          ) : data.official ? (
             <>Score officiel — enregistré par le serveur</>
           ) : (
             <>
@@ -81,7 +87,7 @@ export default function ResultPage() {
       </section>
       <ProgressBar value={s.percent} label={`Réussite : ${formatPercent(s.percent)}`} />
 
-      {data.official && progress.data && (() => {
+      {ranked && progress.data && (() => {
         const now = levelForXp(progress.data.xp)
         // Valable seulement juste après la partie : avant cette partie, le joueur avait (XP actuels − points de la partie)
         const before = levelForXp(progress.data.xp - s.score)
@@ -113,7 +119,7 @@ export default function ResultPage() {
         <LinkButton to={`/jouer${replayQuery.size ? `?${replayQuery}` : ''}#solo`} variant="gold" size="lg" icon={<RotateCcw className="h-5 w-5" />}>
           Rejouer
         </LinkButton>
-        {data.official && (
+        {ranked && (
           <LinkButton to="/classement" variant="primary" size="lg" icon={<Trophy className="h-5 w-5" />}>
             Voir le classement
           </LinkButton>
@@ -128,13 +134,19 @@ export default function ResultPage() {
             Classement du championnat
           </LinkButton>
         )}
-        {data.official && (
+        {ranked && (
           <LinkButton to="/profil" variant="outline" size="lg" icon={<BarChart3 className="h-5 w-5" />}>
             Mes statistiques
           </LinkButton>
         )}
       </div>
 
+      {guest && (
+        <Notice tone="gold" title="Cette partie n’est pas enregistrée dans un compte">
+          <p>Pour garder vos scores, apparaître au classement et gagner des XP, des badges et des défis, créez un compte gratuit : c’est rapide et il n’y a aucune publicité.</p>
+          <LinkButton to="/inscription" variant="primary" className="mt-3" icon={<UserPlus className="h-5 w-5" />}>Créer un compte gratuit</LinkButton>
+        </Notice>
+      )}
       {!data.official && (
         <Notice tone="gold">
           Pour enregistrer vos scores, apparaître au classement et gagner des récompenses, il faut un compte et un projet relié au serveur.

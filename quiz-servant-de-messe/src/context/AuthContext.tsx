@@ -13,18 +13,25 @@ export interface SignUpData {
   parish: string
   city: string
   showParishPublic: boolean
+  /** Version du texte (règles et confidentialité) que la personne vient d'accepter */
+  consentVersion: string
 }
 
 interface AuthState {
   /** Vrai si un projet Supabase est configuré (sinon : mode démonstration hors ligne). */
   configured: boolean
   loading: boolean
+  /** Le compte connecté ; null pour un visiteur ET pour un invité (voir `guest`) */
   user: User | null
+  /** Vrai pour un invité : connexion anonyme, partie jouée sur le serveur mais jamais classée */
+  guest: boolean
   profile: Profile | null
   /** admin ou super_admin, compte actif (affichage seulement : le serveur re-vérifie tout) */
   isAdmin: boolean
   isSuperAdmin: boolean
   signIn: (email: string, password: string) => Promise<void>
+  /** Ouvre une session invité (connexion anonyme Supabase). Sans effet si une session existe déjà. */
+  signInAsGuest: () => Promise<void>
   /** Renvoie true si la session est ouverte tout de suite, false si une confirmation par e-mail est requise. */
   signUp: (d: SignUpData) => Promise<boolean>
   signOut: () => Promise<void>
@@ -48,11 +55,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void supabase.auth.getSession().then(({ data }) => {
       if (!active) return
       setSession(data.session)
-      if (!data.session) setLoading(false)
+      // Visiteur ou invité : il n'y a pas de profil à charger
+      if (!data.session || data.session.user.is_anonymous) setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s)
-      if (!s) {
+      if (!s || s.user.is_anonymous) {
         setProfile(null)
         setLoading(false)
       }
@@ -63,8 +71,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // Un invité (connexion anonyme) n'a ni profil public, ni compte : il est traité comme un visiteur, sauf pour jouer
+  const guest = !!session?.user.is_anonymous
+  const account = session && !guest ? session.user : null
+
   // Profil : rechargé quand l'utilisateur change
-  const userId = session?.user.id ?? null
+  const userId = account?.id ?? null
   useEffect(() => {
     if (!userId) return
     let active = true
@@ -92,13 +104,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       configured: isSupabaseConfigured,
       loading,
-      user: session?.user ?? null,
+      user: account,
+      guest,
       profile,
       isAdmin: (profile?.role === 'admin' || profile?.role === 'super_admin') && profile.status === 'active',
       isSuperAdmin: profile?.role === 'super_admin' && profile.status === 'active',
       async signIn(email, password) {
         if (!supabase) throw new Error('not configured')
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        if (error) throw error
+      },
+      async signInAsGuest() {
+        if (!supabase) throw new Error('not configured')
+        const { data } = await supabase.auth.getSession()
+        if (data.session) return
+        const { error } = await supabase.auth.signInAnonymously()
         if (error) throw error
       },
       async signUp(d) {
@@ -114,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               parish: d.parish.trim(),
               city: d.city.trim(),
               show_parish_public: d.showParishPublic && d.parish.trim() !== '',
+              consent_version: d.consentVersion,
             },
           },
         })
@@ -145,7 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshProfile,
       setProfile,
     }),
-    [loading, session, profile, refreshProfile],
+    [loading, account, guest, profile, refreshProfile],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

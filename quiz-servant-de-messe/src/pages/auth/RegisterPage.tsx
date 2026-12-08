@@ -7,6 +7,7 @@ import { Notice } from '@/components/ui/Feedback'
 import { Checkbox, TextField } from '@/components/ui/Form'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
+import { CONSENT_VERSION } from '@/lib/config'
 import { errorMessage } from '@/lib/errors'
 import { isPseudoAvailable } from '@/services/social'
 import { AuthShell } from './AuthShell'
@@ -28,6 +29,7 @@ export default function RegisterPage() {
   const [parish, setParish] = useState('')
   const [city, setCity] = useState('')
   const [showParish, setShowParish] = useState(false)
+  const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pseudoState, setPseudoState] = useState<PseudoState>('idle')
@@ -71,9 +73,10 @@ export default function RegisterPage() {
     if (!PSEUDO_RE.test(pseudo) || pseudoState === 'taken') return setError('Choisissez un pseudonyme valide et disponible.')
     if (password.length < 8) return setError('Le mot de passe doit contenir au moins 8 caractères.')
     if (password !== confirm) return setError('Les deux mots de passe ne sont pas identiques.')
+    if (!consent) return setError('Pour créer un compte, cochez la case d’acceptation en bas du formulaire.')
     setBusy(true)
     try {
-      const signedIn = await signUp({ email, password, pseudo, firstName, parish, city, showParishPublic: showParish })
+      const signedIn = await signUp({ email, password, pseudo, firstName, parish, city, showParishPublic: showParish, consentVersion: CONSENT_VERSION })
       if (signedIn) {
         toast.success('Compte créé. Bienvenue !')
         navigate('/jouer', { replace: true })
@@ -113,7 +116,7 @@ export default function RegisterPage() {
 
         <fieldset className="space-y-4 rounded-xl border border-night-100 p-4">
           <legend className="px-2 text-sm font-semibold text-night-700">Facultatif</legend>
-          <TextField label="Prénom" value={firstName} maxLength={40} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" hint="Visible par vous et l’administration uniquement." />
+          <TextField label="Prénom" value={firstName} maxLength={40} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" hint="Visible par vous et par l’administrateur principal uniquement." />
           <TextField label="Paroisse" value={parish} maxLength={80} onChange={(e) => setParish(e.target.value)} />
           <TextField label="Ville" value={city} maxLength={60} onChange={(e) => setCity(e.target.value)} />
           <Checkbox
@@ -125,10 +128,17 @@ export default function RegisterPage() {
           />
         </fieldset>
 
+        <Checkbox
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+          required
+          label="J’accepte que mon pseudonyme et mes points apparaissent dans les classements, et que mes données soient traitées comme expliqué sur la page À propos."
+          hint={<>Aucune publicité, aucune revente de données. Voir <Link to="/a-propos" className="underline">À propos</Link>. Si vous êtes mineur(e), demandez l’accord d’un parent ou du responsable des servants.</>}
+        />
+
         <Button type="submit" variant="gold" size="lg" className="w-full" loading={busy} icon={<UserPlus className="h-5 w-5" />}>
           Créer mon compte
         </Button>
-        <p className="text-center text-xs text-night-500">En créant un compte, vous acceptez que votre pseudonyme et vos points apparaissent dans les classements. Voir <Link to="/a-propos" className="underline">À propos</Link>.</p>
       </form>
       <p className="text-center text-sm text-night-600">Déjà inscrit(e) ? <Link to="/connexion" className="font-semibold text-gold-700 underline">Se connecter</Link></p>
     </AuthShell>

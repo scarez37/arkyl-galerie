@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, isSupabaseConfigured } from '@/lib/config'
+import { DEFAULT_SETTINGS, isSupabaseConfigured, LOCAL_BANK_ENABLED } from '@/lib/config'
+import { UserFacingError } from '@/lib/errors'
 import { requireSupabase } from '@/lib/supabase'
 import type { AppSettings, Category, Difficulty } from '@/lib/types'
 
@@ -34,8 +35,11 @@ export interface Catalog {
 export async function loadCatalog(): Promise<Catalog> {
   if (!isSupabaseConfigured) {
     // La banque embarquée n'est chargée que pour le mode démonstration hors ligne
-    const { localCategories } = await import('@/content/localBank')
-    return { categories: localCategories(), settings: { ...DEFAULT_SETTINGS }, fromServer: false }
+    if (LOCAL_BANK_ENABLED) {
+      const { localCategories } = await import('@/content/localBank')
+      return { categories: localCategories(), settings: { ...DEFAULT_SETTINGS }, fromServer: false }
+    }
+    throw new UserFacingError('Le site n’est pas relié à son serveur. Contactez les responsables du quiz.')
   }
   const sb = requireSupabase()
   const [cats, counts, settings] = await Promise.all([

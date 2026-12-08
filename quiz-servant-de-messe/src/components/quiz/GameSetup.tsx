@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, Clock, Play, ShieldCheck, WifiOff } from 'lucide-react'
+import { Check, Clock, Play, ShieldCheck, UserRound, WifiOff } from 'lucide-react'
 import { CategoryArt } from '@/components/art/CategoryArt'
 import { CategoryIcon } from '@/components/icons/Liturgical'
 import { Button } from '@/components/ui/Button'
@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Misc'
 import { useAuth } from '@/context/AuthContext'
 import { useCatalog } from '@/context/CatalogContext'
 import { useToast } from '@/context/ToastContext'
+import { LOCAL_BANK_ENABLED } from '@/lib/config'
 import { errorMessage } from '@/lib/errors'
 import { LEVELS, isDifficulty } from '@/lib/levels'
 import type { Difficulty } from '@/lib/types'
@@ -19,7 +20,7 @@ const COUNT_CHOICES = [5, 10, 15, 20]
 
 export function GameSetup() {
   const { categories, settings, loading, error, reload, fromServer } = useCatalog()
-  const { user, configured } = useAuth()
+  const { user, guest, configured, signInAsGuest } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -31,7 +32,7 @@ export function GameSetup() {
   })
   const [count, setCount] = useState<number>(settings.defaultQuestionCount)
   const [timeLimit, setTimeLimit] = useState<number>(settings.defaultTimeLimit)
-  const [starting, setStarting] = useState<'official' | 'demo' | null>(null)
+  const [starting, setStarting] = useState<'official' | 'guest' | 'demo' | null>(null)
 
   const available = useMemo(() => {
     const pool = categories.filter((c) => !categoryId || c.id === categoryId || c.slug === categoryId)
@@ -41,18 +42,21 @@ export function GameSetup() {
   const countChoices = COUNT_CHOICES.filter((n) => n <= settings.maxQuestionCount)
   const effectiveCount = Math.min(count, Math.max(available, 0), settings.maxQuestionCount)
 
-  const start = async (official: boolean) => {
-    setStarting(official ? 'official' : 'demo')
+  /** official : compte connecté · guest : invité (partie sur le serveur, jamais classée) · demo : banque embarquée hors ligne */
+  const start = async (mode: 'official' | 'guest' | 'demo') => {
+    setStarting(mode)
     try {
+      const onServer = mode !== 'demo'
+      if (mode === 'guest') await signInAsGuest()
       const cat = categories.find((c) => c.id === categoryId || c.slug === categoryId)
       // Hors ligne, l'identifiant d'une catégorie est son « slug » (la banque embarquée ne connaît pas les identifiants du serveur)
       const config = {
-        categoryId: official ? (cat?.id ?? null) : (cat?.slug ?? null),
+        categoryId: onServer ? (cat?.id ?? null) : (cat?.slug ?? null),
         difficulty,
         questionCount: effectiveCount,
         timeLimit,
       }
-      const session = await startSoloGame(config, settings, official)
+      const session = await startSoloGame(config, settings, onServer)
       navigate(`/partie/${session.gameId}`)
     } catch (e) {
       toast.error(errorMessage(e))
@@ -64,6 +68,8 @@ export function GameSetup() {
   if (error) return <ErrorBox message={error} onRetry={reload} />
 
   const online = configured && !!user
+  // Visiteur ou invité (avec un projet Supabase) : jeu possible sans compte, sur le serveur, sans classement
+  const visitor = configured && !user
   const canStart = available > 0
 
   return (
@@ -142,9 +148,9 @@ export function GameSetup() {
         </p>
         {!canStart && <Notice tone="warn">Aucune question n’est disponible avec ces choix. Essayez un autre niveau ou une autre catégorie.</Notice>}
 
-        {configured && !user && (
-          <Notice tone="gold" title="Connectez-vous pour enregistrer votre score">
-            Sans compte, vous pouvez jouer en mode démonstration, mais le score ne sera ni enregistré ni officiel et ne figurera pas au classement.
+        {visitor && (
+          <Notice tone="gold" title="Jouez sans compte, ou connectez-vous pour enregistrer vos scores">
+            Sans compte, la partie se joue bien sur le serveur, mais elle <strong>n’est pas classée</strong> : pas de classement, pas d’XP, pas de badges. Un compte gratuit enregistre vos scores et vos progrès.
           </Notice>
         )}
         {!configured && (
@@ -155,25 +161,32 @@ export function GameSetup() {
 
         <div className="flex flex-col gap-3 sm:flex-row">
           {online && (
-            <Button variant="gold" size="lg" icon={<ShieldCheck className="h-5 w-5" />} disabled={!canStart} loading={starting === 'official'} onClick={() => start(true)}>
+            <Button variant="gold" size="lg" icon={<ShieldCheck className="h-5 w-5" />} disabled={!canStart} loading={starting === 'official'} onClick={() => start('official')}>
               Jouer (score enregistré)
             </Button>
           )}
-          {configured && !user && (
+          {visitor && (
             <Link to="/connexion" state={{ from: '/jouer' }} className="inline-flex min-h-14 items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-gold-400 to-gold-600 px-7 font-semibold text-night-950 shadow-card hover:from-gold-300 hover:to-gold-500">
               <ShieldCheck className="h-5 w-5" aria-hidden /> Se connecter pour un score officiel
             </Link>
           )}
-          <Button
-            variant={online ? 'outline' : 'gold'}
-            size="lg"
-            icon={online ? <WifiOff className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-            disabled={!canStart}
-            loading={starting === 'demo'}
-            onClick={() => start(false)}
-          >
-            {online ? 'Jouer en démonstration (non enregistré)' : 'Commencer à jouer'}
-          </Button>
+          {visitor && (
+            <Button variant="outline" size="lg" icon={<UserRound className="h-5 w-5" />} disabled={!canStart} loading={starting === 'guest'} onClick={() => start('guest')}>
+              {guest ? 'Continuer sans compte (non classé)' : 'Jouer sans compte (non classé)'}
+            </Button>
+          )}
+          {(!configured || (online && LOCAL_BANK_ENABLED)) && (
+            <Button
+              variant={online ? 'outline' : 'gold'}
+              size="lg"
+              icon={online ? <WifiOff className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+              disabled={!canStart}
+              loading={starting === 'demo'}
+              onClick={() => start('demo')}
+            >
+              {online ? 'Jouer en démonstration (non enregistré)' : 'Commencer à jouer'}
+            </Button>
+          )}
         </div>
         {!fromServer && <p className="text-xs text-night-500">Questions embarquées dans l’application (démonstration, à valider).</p>}
       </Card>

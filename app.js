@@ -713,7 +713,17 @@ function safeUrl(value) {
                 window._pendingStripeOrderId = _stripeOrderId;
                 // Nettoyer l'URL immédiatement pour éviter re-trigger au refresh
                 window.history.replaceState({}, document.title, window.location.pathname);
+                // Retour du paiement : pas d'écran d'accueil animé, on montre directement la commande
+                const _intro = document.getElementById('intro-page');
+                const _main = document.getElementById('main-content');
+                if (_intro) _intro.style.display = 'none';
+                if (_main) _main.classList.add('visible');
                 console.log('💳 Retour Stripe détecté — session:', _stripeSession, 'order:', _stripeOrderId);
+                // Traitement dès que la session est restaurée (sans attendre un clic sur « Entrer »)
+                setTimeout(() => {
+                    if (typeof _showStripeLoadingOverlay === 'function') _showStripeLoadingOverlay();
+                    processStripeReturn(_stripeSession, _stripeOrderId);
+                }, 150);
             }
 
             // ── RESTAURATION DE SESSION (auto-login) ────────────────────
@@ -773,15 +783,8 @@ function safeUrl(value) {
                     const uid = currentUser.id || currentUser.googleId || currentUser.email;
                     if (typeof chargerPanierUtilisateur === 'function') chargerPanierUtilisateur(uid);
                     if (typeof chargerAdresseUtilisateur === 'function') chargerAdresseUtilisateur(uid);
-                    // Charger la ville La Poste
-                    try {
-                        const _rv = localStorage.getItem('arkyl_poste_ville_' + uid);
-                        if (typeof posteVille !== 'undefined') posteVille = _rv ? JSON.parse(_rv) : '';
-                        const _rc = localStorage.getItem('arkyl_transport_cie_' + uid);
-                        if (typeof transportCompagnie !== 'undefined') transportCompagnie = _rc ? JSON.parse(_rc) : '';
-                        const _rl = localStorage.getItem('arkyl_mainpropre_lieu_' + uid);
-                        if (typeof mainPropreLieu !== 'undefined') mainPropreLieu = _rl ? JSON.parse(_rl) : '';
-                    } catch(e) {}
+                    // Choix de livraison de chaque panier (gardés sur cet appareil)
+                    if (typeof chargerChoixLivraison === 'function') chargerChoixLivraison(uid);
                 } catch(e) {
                     console.warn('Impossible de restaurer la session :', e);
                 }
@@ -1334,15 +1337,7 @@ function safeUrl(value) {
             const _loginUid = userData.id || userData.googleId || userData.email;
             chargerPanierUtilisateur(_loginUid);
             chargerAdresseUtilisateur(_loginUid); // charger l'adresse liée à ce compte
-            // Charger la compagnie transport et ville La Poste du compte
-            try {
-                const _rawVille = localStorage.getItem('arkyl_poste_ville_' + _loginUid);
-                posteVille = _rawVille ? JSON.parse(_rawVille) : '';
-                const _rawCie = localStorage.getItem('arkyl_transport_cie_' + _loginUid);
-                transportCompagnie = _rawCie ? JSON.parse(_rawCie) : '';
-                const _rawLieu = localStorage.getItem('arkyl_mainpropre_lieu_' + _loginUid);
-                mainPropreLieu = _rawLieu ? JSON.parse(_rawLieu) : '';
-            } catch(e) { posteVille = ''; transportCompagnie = ''; mainPropreLieu = ''; }
+            chargerChoixLivraison(_loginUid); // choix de livraison de chaque panier
 
             if (userData.isAdmin) {
                 showToast(`🎉 Bienvenue Admin ${userData.name}!`);
@@ -1403,7 +1398,9 @@ function safeUrl(value) {
                         origin_country,
                         origin_city
                     };
-                }).filter(item => item.id); // enlever les items sans id valide
+                }).filter(item => item.id) // enlever les items sans id valide
+                  // Œuvres qui viennent d'être payées : le serveur ne les a peut-être pas encore retirées
+                  .filter(item => !(window._oeuvresPayees && window._oeuvresPayees.has(String(item.id))));
 
                 updateBadges();
 
@@ -1460,9 +1457,7 @@ function safeUrl(value) {
             // Vider le panier et l'adresse en mémoire au logout (localStorage conservé par compte)
             cartItems = [];
             clientAddress = null;
-            posteVille = '';
-            transportCompagnie = '';
-            mainPropreLieu = '';
+            oublierChoixLivraison();
 
             // ── Réinitialiser tous les caches liés au compte ────────────
             productsCache = null;
@@ -3743,26 +3738,27 @@ function safeUrl(value) {
             const { escrowSteps, serverTimeline } = buildOrderTimeline(order);
             const trackUrl = order.tracking_url || getTrackingUrl(order.carrier, order.tracking_number);
 
-            const trackingBlock = order.tracking_number ? `
+            const modeLiv = _livModeDeCommande(order);
+            const trackingBlock = (order.tracking_number || order.shipping_proof_url) ? `
                 <div style="background:rgba(33,150,243,0.12);border:1px solid rgba(33,150,243,0.35);border-radius:12px;padding:14px 18px;margin:12px 0;">
                     <div style="font-weight:700;font-size:13px;margin-bottom:6px;color:#90caf9;">📦 Suivi de livraison</div>
-                    <div style="font-size:14px;">
-                        ${order.carrier ? `<span style="opacity:0.7;">${escapeHtml(order.carrier.toUpperCase())} · </span>` : ''}
+                    ${order.tracking_number ? `<div style="font-size:14px;">
+                        <span style="opacity:0.7;">${modeLiv === 'transport' ? 'N° du reçu' : 'N° de suivi'} · </span>
                         <strong>${escapeHtml(order.tracking_number)}</strong>
-                    </div>
+                    </div>` : ''}
                     ${trackUrl ? `<a href="${trackUrl}" target="_blank" rel="noopener" style="display:inline-block;margin-top:10px;padding:8px 18px;background:linear-gradient(135deg,#2196f3,#1976d2);color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;">🔍 Suivre mon colis</a>` : ''}
-                    ${order.shipping_proof_url ? `<a href="${escapeHtml(safeUrl(order.shipping_proof_url))}" target="_blank" style="display:inline-block;margin:10px 0 0 10px;padding:8px 18px;background:rgba(255,255,255,0.1);color:white;border-radius:8px;font-size:13px;text-decoration:none;">📎 Voir preuve d'expédition</a>` : ''}
+                    ${_livRecuHtml(order)}
                 </div>` : '';
 
-            const confirmBtn = es === 'expédiée' ? `
+            const confirmBtn = (es === 'expédiée' && modeLiv !== 'mainpropre') ? `
                 <button class="confirm-reception-btn" onclick="confirmerReception('${order.server_id || order.id}')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
-                    📦 Colis bien reçu
+                    📦 ${modeLiv === 'yango' ? 'Œuvre bien reçue' : 'Colis bien reçu'}
                 </button>` : '';
 
             const countdownHtml = (es === 'expédiée' && order.escrow_auto_release_date) ? (() => {
                 const daysLeft = Math.max(0, Math.ceil((new Date(order.escrow_auto_release_date) - Date.now()) / 86400000));
-                return `<div class="escrow-countdown">⏱ Libération automatique dans ${daysLeft} jour${daysLeft > 1 ? 's' : ''} si aucun litige</div>`;
+                return `<div class="escrow-countdown">⏱ Sans réclamation, réception confirmée automatiquement dans ${daysLeft} jour${daysLeft > 1 ? 's' : ''}</div>`;
             })() : '';
 
             const timelineBlock = serverTimeline ? `
@@ -3789,6 +3785,9 @@ function safeUrl(value) {
                 <div class="escrow-progress">${escrowSteps}</div>
 
                 ${clientCancelBlock(order, es)}
+                ${_livResumeCommande(order, 'client')}
+                ${_livRdvHtml(order, 'client')}
+                ${_livCodeHtml(order, 'client')}
                 ${trackingBlock}
                 ${countdownHtml}
                 ${confirmBtn}
@@ -3849,11 +3848,14 @@ function safeUrl(value) {
                     `).join('')}
                 </div>`;
 
-            const shippingBlock = order.shipping_address ? `
-                <div style="background:rgba(255,255,255,0.06);border-radius:10px;padding:12px 16px;margin-bottom:15px;font-size:13px;">
-                    📍 <strong>Adresse :</strong> ${escapeHtml(order.shipping_address)}
-                    ${order.shipping_name ? ` · 🚚 ${escapeHtml(order.shipping_name)}` : ''}
-                </div>` : '';
+            const shippingBlock = `
+                <div style="background:rgba(255,255,255,0.06);border-radius:10px;padding:4px 6px;margin-bottom:15px;font-size:13px;">
+                    ${_livResumeCommande(order, 'admin')}
+                    ${!order.shipping_details && order.shipping_address ? `<div class="liv-cmd-ligne" style="padding:0 10px 10px;">📍 ${escapeHtml(order.shipping_address)}</div>` : ''}
+                </div>
+                ${_livRdvHtml(order, 'admin')}
+                ${_livModeDeCommande(order) === 'mainpropre' && order.handover_code && es === 'expédiée'
+                    ? `<div class="liv-note" style="margin-bottom:15px;">🔑 Code de remise (connu de l'artiste) : <strong>${escapeHtml(order.handover_code)}</strong>${order.handover_attempts > 0 ? ` · ${parseInt(order.handover_attempts, 10)} code(s) erroné(s) tapé(s) par le client` : ''}</div>` : ''}`;
 
             const trackingBlock = order.tracking_number ? `
                 <div style="background:rgba(33,150,243,0.1);border:1px solid rgba(33,150,243,0.3);border-radius:10px;padding:12px 16px;margin-bottom:15px;font-size:13px;">
@@ -3902,7 +3904,7 @@ function safeUrl(value) {
                         <div>📦 <strong>Statut :</strong> ${escapeHtml(order.status)}</div>
                         ${order.carrier ? `<div>🚚 <strong>Transporteur :</strong> ${escapeHtml(order.carrier)}</div>` : ''}
                         ${order.tracking_number ? `<div>🔢 <strong>Numéro de suivi :</strong> ${escapeHtml(order.tracking_number)}${trackUrl ? ` · <a href="${trackUrl}" target="_blank" style="color:#90caf9;">Suivre →</a>` : ''}</div>` : ''}
-                        ${order.shipping_proof_url ? `<div>📎 <strong>Preuve d'expédition :</strong> <a href="${escapeHtml(safeUrl(order.shipping_proof_url))}" target="_blank" style="color:#90caf9;">Voir le document →</a></div>` : ''}
+                        ${order.shipping_proof_url ? `<div style="margin-top:6px;">${_livRecuHtml(order)}</div>` : ''}
                     </div>
                     <p style="font-size:11px;opacity:0.45;margin-top:14px;border-top:1px solid rgba(255,255,255,0.08);padding-top:10px;">
                         ⚙️ L'expédition est gérée directement par l'artiste depuis son espace ventes.
@@ -4035,6 +4037,17 @@ function safeUrl(value) {
                     ${renderAddressForm(false)}`;
         }
 
+        /** Pays proposés dans l'adresse (même liste que les zones de La Poste). */
+        function _optionsPays() {
+            if (window._optionsPaysHtml) return window._optionsPaysHtml;
+            try {
+                window._optionsPaysHtml = Object.values(PAYS_PAR_ZONE).flat()
+                    .map(p => String(p.nom).replace(/^[^A-Za-zÀ-ÿ]+/, '').trim())
+                    .map(n => `<option value="${escapeHtml(n)}"></option>`).join('');
+            } catch (e) { window._optionsPaysHtml = ''; }
+            return window._optionsPaysHtml;
+        }
+
         function renderAddressForm(withCancel) {
             const a = clientAddress || {};
             return `<div class="address-form">
@@ -4046,7 +4059,8 @@ function safeUrl(value) {
                     <input class="address-input" id="addr-quartier" placeholder="Quartier / Zone"      value="${escapeHtml(a.quartier) || ''}">
                     <input class="address-input" id="addr-ville"    placeholder="Ville *"              value="${escapeHtml(a.ville)    || ''}">
                 </div>
-                <input class="address-input full-width" id="addr-pays"   placeholder="Pays"            value="${escapeHtml(a.pays)    || "Côte d'Ivoire"}">
+                <input class="address-input full-width" id="addr-pays"   placeholder="Pays"            value="${escapeHtml(a.pays)    || "Côte d'Ivoire"}" list="arkyl-liste-pays" autocomplete="country-name">
+                <datalist id="arkyl-liste-pays">${_optionsPays()}</datalist>
                 <input class="address-input full-width" id="addr-detail" placeholder="Précisions (immeuble, point de repère...)" value="${escapeHtml(a.detail)  || ''}">
                 <div style="display:grid;grid-template-columns:${withCancel ? '1fr 1fr' : '1fr'};gap:8px;">
                     ${withCancel ? '<button class="address-cancel-btn" onclick="cancelAddressEdit()">Annuler</button>' : ''}
@@ -4087,12 +4101,285 @@ function safeUrl(value) {
             }
         }
 
+        // ==================== LIVRAISON : UN PANIER PAR ARTISTE ====================
+        // Le client commande les œuvres d'UN artiste à la fois. Pour chaque panier, il choisit :
+        //   📮 La Poste (tarif selon le poids indiqué par l'artiste, 30 kg max)
+        //   🚌 Transport en commun (compagnie de car, 10 % du prix des œuvres, versés à l'artiste)
+        //   🛵 Yango (même ville seulement : la course se paie au livreur à l'arrivée)
+        //   🤝 Main propre (rendez-vous proposé par le client, accepté ou non par l'artiste)
+        // Les prix viennent du serveur (api_livraison.php) ; le même calcul est refait au paiement.
+        var LIV_MODES = {
+            poste:      { icone: '📮', nom: 'La Poste',            sous: 'Colis suivi, livré à votre adresse' },
+            transport:  { icone: '🚌', nom: 'Transport en commun', sous: 'Compagnie de car · retrait en gare' },
+            yango:      { icone: '🛵', nom: 'Yango',               sous: 'Même ville · course payée au livreur' },
+            mainpropre: { icone: '🤝', nom: 'Main propre',         sous: 'Rendez-vous avec l\'artiste' },
+        };
+        if (typeof window._livChoix === 'undefined') window._livChoix = {};     // { cléPanier: {mode, compagnie, gare, …} }
+        if (typeof window._livDevis === 'undefined') window._livDevis = {};     // { cléPanier: {sig, data, err, enCours} }
+        if (typeof window._panierActif === 'undefined') window._panierActif = '';
+
+        function _livUid() {
+            return currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
+        }
+
+        /** Choix de livraison du compte (gardés sur cet appareil, un par panier d'artiste). */
+        function chargerChoixLivraison(uid) {
+            try { window._livChoix = JSON.parse(localStorage.getItem('arkyl_livraison_' + (uid || _livUid())) || '{}') || {}; }
+            catch (e) { window._livChoix = {}; }
+            window._livDevis = {};
+        }
+        function _livSauver() {
+            try { localStorage.setItem('arkyl_livraison_' + _livUid(), JSON.stringify(window._livChoix)); } catch (e) {}
+        }
+        function oublierChoixLivraison() {
+            window._livChoix = {};
+            window._livDevis = {};
+            window._panierActif = '';
+        }
+
+        function _cleArtiste(item) {
+            const id = String(item.artist_id || item.artistId || '').trim();
+            return id || ('nom:' + (item.artist_name || item.artist || 'ARKYL'));
+        }
+
+        /** Le panier découpé en un panier par artiste (dans l'ordre d'ajout). */
+        function panierParArtiste() {
+            const groupes = [];
+            const index = {};
+            cartItems.forEach(item => {
+                const cle = _cleArtiste(item);
+                if (!index[cle]) {
+                    index[cle] = { cle, artiste: item.artist_name || item.artist || 'Artiste ARKYL', items: [] };
+                    groupes.push(index[cle]);
+                }
+                index[cle].items.push(item);
+            });
+            return groupes;
+        }
+        function _panierCourant() {
+            const groupes = panierParArtiste();
+            return groupes.find(g => g.cle === window._panierActif) || groupes[0] || null;
+        }
+        function choisirPanier(i) {
+            const g = panierParArtiste()[i];
+            if (!g) return;
+            window._panierActif = g.cle;
+            renderCart();
+            document.getElementById('cartContainer')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function _idsVendus() {
+            const soldIds = new Set(
+                (window.toutesLesOeuvres || [])
+                    .filter(o => o.is_sold || o.badge === 'Vendu')
+                    .map(o => String(o.id))
+            );
+            cartItems.forEach(i => { if (i.is_sold) soldIds.add(String(i.id || i.artwork_id)); });
+            return soldIds;
+        }
+        function _sousTotal(groupe, soldIds) {
+            return groupe.items.reduce((s, i) => s + (soldIds.has(String(i.id || i.artwork_id)) ? 0 : (i.price || 0) * (i.quantity || 1)), 0);
+        }
+
+        // ── Devis du serveur ────────────────────────────────────────────
+        function _livSignature(groupe) {
+            const a = clientAddress || {};
+            return groupe.items.map(i => (i.id || i.artwork_id) + 'x' + (i.quantity || 1)).join(',') + '|' + (a.ville || '') + '|' + (a.pays || '');
+        }
+        function chargerDevisLivraison(groupe) {
+            const sig = _livSignature(groupe);
+            const deja = window._livDevis[groupe.cle];
+            if (deja && deja.sig === sig && (deja.data || deja.enCours)) return;
+            const entree = { sig, data: null, err: '', enCours: true };
+            window._livDevis[groupe.cle] = entree;
+            fetch('/api_livraison.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    items: groupe.items.map(i => ({ id: i.id || i.artwork_id, quantity: i.quantity || 1 })),
+                    adresse: { ville: clientAddress?.ville || '', pays: clientAddress?.pays || '' }
+                })
+            })
+                .then(r => r.json())
+                .then(d => { if (d.success) entree.data = d; else entree.err = d.message || 'Tarifs de livraison indisponibles'; })
+                .catch(() => { entree.err = 'Connexion impossible pour calculer la livraison.'; })
+                .finally(() => {
+                    entree.enCours = false;
+                    if (window._livDevis[groupe.cle] !== entree) return;   // remplacé entre-temps
+                    _rafraichirResume();
+                    if (document.getElementById('modaleLivraison')?.dataset.cle === groupe.cle) _livDessinerModale();
+                });
+        }
+
+        function _livManque(mode, c) {
+            if (mode === 'transport') {
+                if (!c.compagnie) return 'Choisissez la compagnie de transport';
+                if (c.compagnie === 'Autre' && !String(c.compagnie_autre || '').trim()) return 'Indiquez le nom de la compagnie';
+                if (!String(c.gare || '').trim()) return 'Indiquez la gare où vous retirerez le colis';
+            }
+            if (mode === 'mainpropre') {
+                if (String(c.rdv_lieu || '').trim().length < 3) return 'Indiquez le lieu du rendez-vous';
+                if (!c.rdv_date) return 'Indiquez le jour et l\'heure du rendez-vous';
+                const t = new Date(c.rdv_date).getTime();
+                if (!t || t < Date.now() + 15 * 60000) return 'Le rendez-vous doit être dans le futur';
+                if (t > Date.now() + 60 * 86400000) return 'Choisissez un rendez-vous dans les 60 prochains jours';
+            }
+            return '';
+        }
+
+        /** État de la livraison d'un panier : mode choisi, prix, prêt à payer ou non. */
+        function _livEtat(groupe) {
+            const choix = window._livChoix[groupe.cle] || {};
+            const devis = window._livDevis[groupe.cle];
+            const d = devis?.data || null;
+            const mode = choix.mode || '';
+            const res = { mode, choix, devis: d, enCours: !!devis?.enCours, err: devis?.err || '', cout: 0, prixTexte: '', pret: false, alerte: '' };
+            if (!mode) { res.alerte = 'Choisissez un mode de livraison'; return res; }
+            if (!d) { if (res.err) res.alerte = res.err; return res; }
+            const info = d.modes?.[mode];
+            if (!info || !info.dispo) {
+                res.alerte = LIV_MODES[mode].nom + ' : ' + (info?.raison || 'indisponible pour ce panier') + '. Choisissez un autre mode.';
+                return res;
+            }
+            res.cout = (mode === 'poste' || mode === 'transport') ? (parseInt(info.cout, 10) || 0) : 0;
+            res.prixTexte = mode === 'yango' ? 'Au livreur' : mode === 'mainpropre' ? 'Gratuit' : formatPrice(res.cout);
+            res.alerte = _livManque(mode, choix);
+            res.pret = !res.alerte;
+            return res;
+        }
+
+        function _livLibelleChoix(mode, c) {
+            if (mode === 'transport') return 'Transport · ' + (c.compagnie === 'Autre' ? (c.compagnie_autre || 'autre compagnie') : (c.compagnie || 'compagnie à choisir'));
+            if (mode === 'mainpropre') return 'Main propre · ' + (c.rdv_lieu || 'rendez-vous à fixer');
+            if (mode === 'yango') return 'Yango · même ville';
+            if (mode === 'poste') return 'La Poste · à votre adresse';
+            return 'Choisir le mode de livraison';
+        }
+
+        function _livDateLisible(iso) {
+            const d = new Date(iso);
+            if (!iso || isNaN(d)) return '';
+            return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
+                + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // ── Écran du panier ─────────────────────────────────────────────
+        function _htmlArticlePanier(item, isSold) {
+            const itemTotal = (item.price || 0) * (item.quantity || 1);
+            const imgHtml = item.image
+                ? `<img loading="lazy" src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}" style="width:100%;height:100%;object-fit:contain;${isSold ? 'filter:grayscale(100%);opacity:0.5;' : ''}" onerror="this.style.display='none'">`
+                : `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:48px;${isSold ? 'filter:grayscale(100%);opacity:0.5;' : ''}">${item.emoji || '🎨'}</span>`;
+            if (isSold) {
+                return `
+                <div class="cart-item" id="cart-item-${item.id}" style="opacity:0.6;position:relative;">
+                    <div class="cart-item-img" style="position:relative;">
+                        ${imgHtml}
+                        <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;border-radius:inherit;">
+                            <span style="background:rgba(200,30,30,0.9);color:#fff;font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px;letter-spacing:0.5px;">VENDU</span>
+                        </div>
+                    </div>
+                    <div class="cart-item-body">
+                        <div class="cart-item-title" style="text-decoration:line-through;opacity:0.6;">${escapeHtml(item.title)}</div>
+                        <div class="cart-item-artist" style="opacity:0.5;">par ${escapeHtml(item.artist || item.artist_name) || 'Artiste ARKYL'}</div>
+                        <div style="font-size:12px;color:#f87171;font-weight:600;margin:6px 0;">⚠️ Cette œuvre a déjà été achetée par quelqu'un d'autre</div>
+                        <div class="cart-item-actions">
+                            <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)" style="background:rgba(239,68,68,0.15);border-color:rgba(239,68,68,0.4);color:#f87171;">
+                                🗑️ Retirer du panier
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+            }
+            return `
+                <div class="cart-item" id="cart-item-${item.id}">
+                    <div class="cart-item-img">${imgHtml}</div>
+                    <div class="cart-item-body">
+                        <div class="cart-item-title">${escapeHtml(item.title)}</div>
+                        <div class="cart-item-artist">par ${escapeHtml(item.artist || item.artist_name) || 'Artiste ARKYL'}</div>
+                        <div class="cart-item-price-row">
+                            <span class="cart-item-price">${formatPrice(item.price)}</span>
+                            <span class="cart-item-unit">/ unité</span>
+                        </div>
+                        <div class="cart-item-actions">
+                            <div class="qty-control">
+                                <button onclick="changeQuantity('${item.id}', -1)" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
+                                <span class="qty-val">${item.quantity}</span>
+                                <button onclick="changeQuantity('${item.id}', 1)" ${item.quantity >= 10 ? 'disabled' : ''}>+</button>
+                            </div>
+                            <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)">
+                                🗑️ Supprimer
+                            </button>
+                            ${item.quantity > 1 ? `<span class="cart-item-subtotal">= ${formatPrice(itemTotal)}</span>` : ''}
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function _htmlResumeHaut(groupe, soldIds) {
+            const sousTotal = _sousTotal(groupe, soldIds);
+            const etat = _livEtat(groupe);
+            const nb = groupe.items.reduce((s, i) => s + (i.quantity || 1), 0);
+            const prixLivraison = !etat.mode ? '—' : (etat.enCours && !etat.devis) ? '…' : (etat.prixTexte || '—');
+            const m = LIV_MODES[etat.mode];
+            let note = '';
+            if (etat.mode === 'yango' && etat.devis?.modes?.yango?.dispo) {
+                note = '🛵 Vous payez seulement l\'œuvre maintenant. La course Yango se paie directement au livreur à l\'arrivée.';
+            } else if (etat.mode === 'mainpropre' && etat.choix.rdv_date) {
+                note = '🤝 Proposition : ' + escapeHtml(etat.choix.rdv_lieu || '') + ', ' + escapeHtml(_livDateLisible(etat.choix.rdv_date))
+                     + '. L\'artiste l\'accepte ou non après votre paiement.';
+            } else if (etat.mode === 'transport' && etat.devis?.modes?.transport?.dispo) {
+                note = '🚌 10 % du prix des œuvres. Retrait : ' + escapeHtml(etat.choix.gare || '—') + '.';
+            } else if (etat.mode === 'poste' && etat.devis?.modes?.poste?.dispo) {
+                const p = etat.devis.modes.poste;
+                note = '📦 Colis de ' + (p.poids_g / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' kg · ' + escapeHtml(p.zone_nom) + '.';
+            }
+            return `
+                <div class="summary-title">Panier de ${escapeHtml(groupe.artiste)}</div>
+                <div class="summary-row"><span>Sous-total (${nb} œuvre${nb > 1 ? 's' : ''})</span><span>${formatPrice(sousTotal)}</span></div>
+                <div class="summary-row"><span>Livraison</span><span id="shippingCost">${prixLivraison}</span></div>
+                <div class="summary-row total"><span>Total à payer</span><span id="totalCost">${formatPrice(sousTotal + etat.cout)}</span></div>
+                <div class="cart-guarantees">
+                    <div class="guarantee-item"><span>🔒</span><span>Paiement 100% sécurisé</span></div>
+                    <div class="guarantee-item"><span>✅</span><span>L'artiste est payé après votre confirmation de réception</span></div>
+                    <div class="guarantee-item"><span>⏱️</span><span>Sans réclamation 5 jours après la livraison, la réception est confirmée automatiquement</span></div>
+                </div>
+                <div class="shipping-section">
+                    <div class="shipping-label">🚚 Livraison</div>
+                    <button class="shipping-mode-btn" onclick="ouvrirModeLivraison()" id="shipping-mode-btn">
+                        <span id="shipping-mode-icon">${m ? m.icone : '🚚'}</span>
+                        <span id="shipping-mode-label">${escapeHtml(_livLibelleChoix(etat.mode, etat.choix))}</span>
+                        <span id="shipping-mode-price" style="margin-left:auto;font-weight:700;color:var(--ocre);">${etat.mode ? prixLivraison : ''}</span>
+                        <span style="opacity:0.5;font-size:12px;">›</span>
+                    </button>
+                    ${etat.alerte && etat.mode ? `<div class="liv-alerte">⚠️ ${escapeHtml(etat.alerte)}</div>` : ''}
+                    ${note ? `<div class="liv-note-resume">${note}</div>` : ''}
+                </div>`;
+        }
+
+        function _htmlResumeBas(groupe, soldIds) {
+            const sousTotal = _sousTotal(groupe, soldIds);
+            const etat = _livEtat(groupe);
+            const vendus = groupe.items.some(i => soldIds.has(String(i.id || i.artwork_id)));
+            return `
+                <button id="checkout-btn" class="checkout-btn" onclick="validerPaiementStripe()" ${vendus ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''}>COMMANDER CE PANIER — ${formatPrice(sousTotal + etat.cout)}</button>
+                ${vendus ? `<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);border-radius:12px;padding:12px 16px;margin-top:10px;font-size:13px;color:#f87171;font-weight:600;text-align:center;">⚠️ Retirez les œuvres déjà vendues pour pouvoir commander</div>` : ''}
+                <div class="security-badge">🔒 Paiement sécurisé — Tiers de Confiance ARKYL</div>`;
+        }
+
+        /** Met à jour le récapitulatif (prix, livraison) sans toucher à l'adresse en cours de saisie. */
+        function _rafraichirResume() {
+            const haut = document.getElementById('cart-resume-haut');
+            const bas = document.getElementById('cart-resume-bas');
+            const groupe = _panierCourant();
+            if (!haut || !bas || !groupe) return;
+            const soldIds = _idsVendus();
+            haut.innerHTML = _htmlResumeHaut(groupe, soldIds);
+            bas.innerHTML = _htmlResumeBas(groupe, soldIds);
+        }
+
         function renderCart() {
-            // 🧹 Nettoyage du cache : réinitialiser les modes de livraison
-            // Cela évite l'affichage de vieilles données si l'utilisateur  quitte et revient au panier
-            // On garde juste ce qui est en localStorage/DB (géré ailleurs)
-            
             const container = document.getElementById('cartContainer');
+            if (!container) return;
 
             if (cartItems.length === 0) {
                 container.innerHTML = `
@@ -4106,99 +4393,23 @@ function safeUrl(value) {
                 return;
             }
 
-            // ── Détecter les œuvres vendues ────────────────────────────────
-            const soldIds = new Set(
-                (window.toutesLesOeuvres || [])
-                    .filter(o => o.is_sold || o.badge === 'Vendu')
-                    .map(o => String(o.id))
-            );
-            // Aussi vérifier les items marqués directement
-            cartItems.forEach(i => { if (i.is_sold) soldIds.add(String(i.id || i.artwork_id)); });
+            const soldIds = _idsVendus();
+            const groupes = panierParArtiste();
+            const groupe = _panierCourant();
+            window._panierActif = groupe.cle;
+            const totalArticles = cartItems.reduce((s, i) => s + (i.quantity || 1), 0);
 
-            let subtotal = 0;
-            let hasSoldItems = false;
-            const itemsHtml = cartItems.map(item => {
-                const itemId = String(item.id || item.artwork_id);
-                const isSold = soldIds.has(itemId);
-                if (isSold) { hasSoldItems = true; }
-
-                const itemTotal = item.price * item.quantity;
-                if (!isSold) subtotal += itemTotal;
-
-                const imgHtml = item.image
-                    ? `<img loading="lazy" src="${escapeHtml(item.image)}" alt="${escapeHtml(item.title)}" style="width:100%;height:100%;object-fit:contain;${isSold ? 'filter:grayscale(100%);opacity:0.5;' : ''}" onerror="this.style.display='none'">`
-                    : `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:48px;${isSold ? 'filter:grayscale(100%);opacity:0.5;' : ''}">${item.emoji || '🎨'}</span>`;
-
-                if (isSold) {
-                    return `
-                    <div class="cart-item" id="cart-item-${item.id}" style="opacity:0.6;position:relative;">
-                        <div class="cart-item-img" style="position:relative;">
-                            ${imgHtml}
-                            <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;border-radius:inherit;">
-                                <span style="background:rgba(200,30,30,0.9);color:#fff;font-size:11px;font-weight:800;padding:4px 10px;border-radius:20px;letter-spacing:0.5px;">VENDU</span>
-                            </div>
-                        </div>
-                        <div class="cart-item-body">
-                            <div class="cart-item-title" style="text-decoration:line-through;opacity:0.6;">${escapeHtml(item.title)}</div>
-                            <div class="cart-item-artist" style="opacity:0.5;">par ${escapeHtml(item.artist) || 'Artiste ARKYL'}</div>
-                            <div style="font-size:12px;color:#f87171;font-weight:600;margin:6px 0;">⚠️ Cette œuvre a déjà été achetée par quelqu'un d'autre</div>
-                            <div class="cart-item-actions">
-                                <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)" style="background:rgba(239,68,68,0.15);border-color:rgba(239,68,68,0.4);color:#f87171;">
-                                    🗑️ Retirer du panier
-                                </button>
-                            </div>
-                        </div>
-                    </div>`;
-                }
-
-                return `
-                    <div class="cart-item" id="cart-item-${item.id}">
-                        <div class="cart-item-img">${imgHtml}</div>
-                        <div class="cart-item-body">
-                            <div class="cart-item-title">${escapeHtml(item.title)}</div>
-                            <div class="cart-item-artist">par ${escapeHtml(item.artist) || 'Artiste ARKYL'}</div>
-                            <div class="cart-item-price-row">
-                                <span class="cart-item-price">${formatPrice(item.price)}</span>
-                                <span class="cart-item-unit">/ unité</span>
-                            </div>
-                            <div class="cart-item-actions">
-                                <div class="qty-control">
-                                    <button onclick="changeQuantity('${item.id}', -1)" ${item.quantity <= 1 ? 'disabled' : ''}>−</button>
-                                    <span class="qty-val">${item.quantity}</span>
-                                    <button onclick="changeQuantity('${item.id}', 1)" ${item.quantity >= 10 ? 'disabled' : ''}>+</button>
-                                </div>
-                                <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)">
-                                    🗑️ Supprimer
-                                </button>
-                                ${item.quantity > 1 ? `<span class="cart-item-subtotal">= ${formatPrice(itemTotal)}</span>` : ''}
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
-            const datePoste       = getDeliveryDate(5);
-            const dateBus         = getDeliveryDate(7);
-            const dateMainPropre  = getDeliveryDate(1);
-            // ✅ Calcul initial du port : utilise posteDestination.zone (pays artiste → pays client)
-            let shipping = 0;
-            if (posteDestination?.zone && posteDestination?.pays) {
-                const poidsTotal = cartItems.reduce((s, i) => s + ((i.weight_g || 500) * (i.quantity || 1)), 0);
-                const calcInit = calculerFraisPoste(poidsTotal, null, posteDestination.zone);
-                shipping = calcInit.cout;
-                window._posteCalcDetail = {
-                    poidsTotal, zone: calcInit.zone,
-                    dest: posteDestination.ville + ', ' + posteDestination.pays,
-                    cout: shipping,
-                    paysOrigine: posteDestination.paysOrigine
-                };
-            } else if (mainPropreLieu) {
-                shipping = 0;
-            } else if (transportCompagnie) {
-                shipping = Math.round(subtotal * 0.10);
-            }
-            const total = subtotal + shipping;
-            const totalArticles = cartItems.reduce((s,i) => s + i.quantity, 0);
+            const onglets = groupes.length > 1 ? `
+                <div class="paniers-info">🧺 Vos œuvres viennent de <strong>${groupes.length} artistes</strong> : chaque artiste a son panier et sa livraison. Commandez un panier à la fois.</div>
+                <div class="paniers-onglets" role="tablist">
+                    ${groupes.map((g, i) => {
+                        const nb = g.items.reduce((s, it) => s + (it.quantity || 1), 0);
+                        return `<button class="panier-onglet ${g.cle === groupe.cle ? 'actif' : ''}" role="tab" aria-selected="${g.cle === groupe.cle}" onclick="choisirPanier(${i})">
+                            <span class="panier-onglet-nom">🎨 ${escapeHtml(g.artiste)}</span>
+                            <span class="panier-onglet-info">${nb} œuvre${nb > 1 ? 's' : ''} · ${formatPrice(_sousTotal(g, soldIds))}</span>
+                        </button>`;
+                    }).join('')}
+                </div>` : '';
 
             container.innerHTML = `
                 <div class="cart-page-wrapper">
@@ -4206,52 +4417,17 @@ function safeUrl(value) {
                         <h1>🛒 Mon Panier</h1>
                         <span class="cart-count-tag">${totalArticles} article${totalArticles > 1 ? 's' : ''}</span>
                     </div>
+                    ${onglets}
                     <div class="cart-grid">
-                        <div class="cart-items-col">${itemsHtml}</div>
+                        <div class="cart-items-col">${groupe.items.map(item => _htmlArticlePanier(item, soldIds.has(String(item.id || item.artwork_id)))).join('')}</div>
                         <div class="summary-card">
-                            <div class="summary-title">Récapitulatif</div>
-                            <div class="summary-row"><span>Sous-total</span><span>${formatPrice(subtotal)}</span></div>
-                            <div class="summary-row"><span>Livraison</span><span id="shippingCost">${formatPrice(shipping)}</span></div>
-                            <div class="summary-row total"><span>Total</span><span id="totalCost">${formatPrice(total)}</span></div>
-                            <div class="cart-guarantees">
-                                <div class="guarantee-item"><span>🔒</span><span>Paiement 100% sécurisé</span></div>
-                                <div class="guarantee-item"><span>✅</span><span>Fonds libérés après réception</span></div>
-                                <div class="guarantee-item"><span>⏱️</span><span>Protection acheteur 21 jours</span></div>
-                            </div>
-                            <div class="shipping-section">
-                                <div class="shipping-label">🚚 Livraison</div>
-                                <button class="shipping-mode-btn" onclick="ouvrirModeLivraison()" id="shipping-mode-btn">
-                                    <span id="shipping-mode-icon">🚚</span>
-                                    <span id="shipping-mode-label">${
-                                        (() => {
-                                            if (posteVille) return 'La Poste · ' + posteVille;
-                                            if (transportCompagnie) return 'Transport · ' + transportCompagnie;
-                                            if (mainPropreLieu) return 'Main propre · ' + mainPropreLieu;
-                                            return 'Choisir le mode de livraison';
-                                        })()
-                                    }</span>
-                                    <span id="shipping-mode-price" style="margin-left:auto;font-weight:700;color:var(--ocre);">${
-                                        (() => {
-                                            if (posteVille && window._posteCalcDetail) return formatPrice(window._posteCalcDetail.cout);
-                                            if (posteVille) return '—';
-                                            if (transportCompagnie) return formatPrice(Math.round(subtotal * 0.10)) + ' (10%)';
-                                            if (mainPropreLieu) return 'Gratuit';
-                                            return '';
-                                        })()
-                                    }</span>
-                                    <span style="opacity:0.5;font-size:12px;">›</span>
-                                </button>
-                                <!-- Champ caché pour stocker le mode et coût sélectionnés -->
-                                <input type="hidden" id="selected-shipping-mode" value="${posteVille ? 'poste' : transportCompagnie ? 'transport' : mainPropreLieu ? 'mainpropre' : 'poste'}">
-                                <input type="hidden" id="selected-shipping-cost" value="${posteVille ? shipping : transportCompagnie ? Math.round(subtotal * 0.10) : mainPropreLieu ? '0' : '0'}">
-                            </div>
+                            <div id="cart-resume-haut">${_htmlResumeHaut(groupe, soldIds)}</div>
                             <div class="address-section">
-                                <div class="shipping-label">📍 Adresse de livraison</div>
+                                <div class="shipping-label">📍 Vos coordonnées</div>
                                 <div class="address-card ${clientAddress && clientAddress.nom ? 'filled' : 'missing'}" id="address-card">
                                     ${renderAddressContent()}
                                 </div>
                             </div>
-
                             <div class="payment-section">
                                 <div class="shipping-label">💳 Paiement</div>
                                 <div class="stripe-payment-info">
@@ -4267,15 +4443,197 @@ function safeUrl(value) {
                                     <p class="stripe-info-text">Vous serez redirigé vers la page de paiement sécurisée Stripe. Vos données bancaires ne transitent jamais par nos serveurs.</p>
                                 </div>
                             </div>
-                            <button id="checkout-btn" class="checkout-btn" onclick="validerPaiementStripe()" ${hasSoldItems ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''}>COMMANDER — ${formatPrice(total)}</button>
-                            ${hasSoldItems ? `<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);border-radius:12px;padding:12px 16px;margin-top:10px;font-size:13px;color:#f87171;font-weight:600;text-align:center;">⚠️ Retirez les œuvres déjà vendues pour pouvoir commander</div>` : ''}
-                            <div class="security-badge">🔒 Paiement sécurisé — Tiers de Confiance ARKYL</div>
+                            <div id="cart-resume-bas">${_htmlResumeBas(groupe, soldIds)}</div>
                         </div>
                     </div>
                 </div>
             `;
+            chargerDevisLivraison(groupe);
+        }
 
+        // ── Fenêtre « Mode de livraison » ───────────────────────────────
+        function ouvrirModeLivraison() {
+            const groupe = _panierCourant();
+            if (!groupe) return;
+            let modal = document.getElementById('modaleLivraison');
+            if (!modal) {
+                modal = document.createElement('div');
+                modal.id = 'modaleLivraison';
+                modal.className = 'liv-fond';
+                modal.onclick = e => { if (e.target === modal) fermerModeLivraison(); };
+                document.body.appendChild(modal);
+            }
+            modal.dataset.cle = groupe.cle;
+            window._livBrouillon = { ...(window._livChoix[groupe.cle] || {}) };
+            chargerDevisLivraison(groupe);
+            _livDessinerModale();
+        }
 
+        function fermerModeLivraison() {
+            document.getElementById('modaleLivraison')?.remove();
+            window._livBrouillon = null;
+        }
+
+        function _livDessinerModale() {
+            const modal = document.getElementById('modaleLivraison');
+            const groupe = _panierCourant();
+            if (!modal || !groupe) return;
+            const b = window._livBrouillon || {};
+            const devis = window._livDevis[groupe.cle];
+            const d = devis?.data;
+            const options = Object.entries(LIV_MODES).map(([mode, m]) => {
+                const info = d?.modes?.[mode];
+                const dispo = !d || !!info?.dispo;   // pendant le calcul : tout est cliquable
+                const prix = !info ? '' : !info.dispo ? '' : mode === 'poste' ? formatPrice(info.cout)
+                           : mode === 'transport' ? formatPrice(info.cout) + ' <small>(10 %)</small>'
+                           : mode === 'yango' ? '<small>payé au livreur</small>' : 'Gratuit';
+                return `
+                    <label class="liv-opt ${b.mode === mode ? 'choisi' : ''} ${dispo ? '' : 'indispo'}">
+                        <input type="radio" name="liv-mode" value="${mode}" ${b.mode === mode ? 'checked' : ''} ${dispo ? '' : 'disabled'} onchange="_livChoisirMode('${mode}')">
+                        <span class="liv-opt-icone">${m.icone}</span>
+                        <span class="liv-opt-texte">
+                            <strong>${m.nom}</strong>
+                            <small>${info && !info.dispo ? '⛔ ' + escapeHtml(info.raison || 'Indisponible') : m.sous}</small>
+                        </span>
+                        <span class="liv-opt-prix">${prix}</span>
+                    </label>`;
+            }).join('');
+            modal.innerHTML = `
+                <div class="liv-feuille" role="dialog" aria-modal="true" aria-label="Mode de livraison">
+                    <div class="liv-entete">
+                        <h3>🚚 Livraison — panier de ${escapeHtml(groupe.artiste)}</h3>
+                        <button class="liv-fermer" onclick="fermerModeLivraison()" aria-label="Fermer">×</button>
+                    </div>
+                    ${devis?.enCours && !d ? '<div class="liv-chargement">⏳ Calcul des tarifs…</div>' : ''}
+                    ${devis?.err && !d ? `<div class="liv-alerte">⚠️ ${escapeHtml(devis.err)}</div>` : ''}
+                    ${!clientAddress?.ville ? '<div class="liv-note">📍 Renseignez d\'abord vos coordonnées (ville) dans le panier : certains modes en dépendent.</div>' : ''}
+                    <div class="liv-options">${options}</div>
+                    <div id="liv-details">${_livFormulaire(b.mode, d, groupe)}</div>
+                    <div id="liv-erreur" class="liv-alerte" style="display:none;"></div>
+                    <button class="checkout-btn liv-valider" onclick="confirmerModeLivraison()">Valider ce mode de livraison</button>
+                </div>`;
+        }
+
+        function _livChoisirMode(mode) {
+            if (!window._livBrouillon) return;
+            _livLireFormulaire();
+            window._livBrouillon.mode = mode;
+            _livDessinerModale();
+        }
+
+        function _livMinDate() {
+            const d = new Date(Date.now() + 60 * 60000);
+            d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+            return d.toISOString().slice(0, 16);
+        }
+        function _livVersLocal(iso) {
+            const d = new Date(iso);
+            if (!iso || isNaN(d)) return '';
+            d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+            return d.toISOString().slice(0, 16);
+        }
+
+        function _livFormulaire(mode, d, groupe) {
+            const b = window._livBrouillon || {};
+            const gps = (cle) => `
+                <button type="button" class="liv-gps-btn" onclick="_livPosition('${cle}')">📍 ${b[cle] ? 'Position ajoutée ✓ (mettre à jour)' : 'Ajouter ma position (facultatif)'}</button>`;
+            if (mode === 'poste') {
+                const p = d?.modes?.poste;
+                return `<div class="liv-note">📦 ${p?.poids_g ? 'Colis de ' + (p.poids_g / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' kg (poids indiqué par l\'artiste) · ' + escapeHtml(p.zone_nom) + '. ' : ''}`
+                     + `L'artiste dépose le colis à La Poste puis vous envoie le numéro de suivi et la photo du reçu. Livraison à l'adresse de vos coordonnées.</div>`;
+            }
+            if (mode === 'transport') {
+                const cies = (d?.compagnies || ['UTB', 'STIF', 'AVS', 'CTE', 'SBTA', 'UTRACO']);
+                const t = d?.modes?.transport;
+                return `
+                    <label class="liv-champ">Compagnie de transport *
+                        <select id="liv-cie" class="liv-input" onchange="_livLireFormulaire(); _livDessinerModale();">
+                            <option value="">— Choisir la compagnie —</option>
+                            ${cies.map(c => `<option value="${escapeHtml(c)}" ${b.compagnie === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+                            <option value="Autre" ${b.compagnie === 'Autre' ? 'selected' : ''}>Autre compagnie…</option>
+                        </select>
+                    </label>
+                    ${b.compagnie === 'Autre' ? `<label class="liv-champ">Nom de la compagnie *
+                        <input id="liv-cie-autre" class="liv-input" maxlength="60" value="${escapeHtml(b.compagnie_autre || '')}" placeholder="Ex. : Massa Transport">
+                    </label>` : ''}
+                    <label class="liv-champ">Gare ou agence de retrait *
+                        <input id="liv-gare" class="liv-input" maxlength="120" value="${escapeHtml(b.gare || '')}" placeholder="Ex. : gare UTB de Bouaké">
+                    </label>
+                    <div class="liv-note">🚌 Frais : 10 % du prix des œuvres${t?.cout ? ' (' + formatPrice(t.cout) + ')' : ''}, versés à l'artiste qui dépose le colis à la compagnie et vous envoie la photo du reçu de dépôt. Vous retirez le colis à la gare avec vos coordonnées.</div>`;
+            }
+            if (mode === 'yango') {
+                return `
+                    <div class="liv-note">🛵 L'artiste commande une course Yango vers votre adresse${clientAddress?.ville ? ' (' + escapeHtml(clientAddress.ville) + ')' : ''}. <strong>Vous payez seulement l'œuvre maintenant</strong> : la course se paie directement au livreur à l'arrivée. Possible uniquement si vous êtes dans la même ville que l'œuvre${d?.ville_oeuvre ? ' (' + escapeHtml(d.ville_oeuvre) + ')' : ''}.</div>
+                    ${gps('gps')}`;
+            }
+            if (mode === 'mainpropre') {
+                return `
+                    <label class="liv-champ">Lieu du rendez-vous (lieu public de préférence) *
+                        <input id="liv-rdv-lieu" class="liv-input" maxlength="200" value="${escapeHtml(b.rdv_lieu || '')}" placeholder="Ex. : Cap Sud, Marcory — entrée principale">
+                    </label>
+                    <label class="liv-champ">Jour et heure *
+                        <input id="liv-rdv-date" class="liv-input" type="datetime-local" min="${_livMinDate()}" value="${_livVersLocal(b.rdv_date)}">
+                    </label>
+                    ${gps('rdv_gps')}
+                    <div class="liv-note">🤝 Après votre paiement, l'artiste accepte ou refuse ce rendez-vous (vous pourrez en proposer un autre). Au moment de la remise, l'artiste vous donne un <strong>code à 6 chiffres</strong> : tapez-le dans « Mes commandes » pour confirmer la réception.</div>`;
+            }
+            return '<div class="liv-note">Choisissez comment recevoir les œuvres de ce panier.</div>';
+        }
+
+        function _livLireFormulaire() {
+            const b = window._livBrouillon;
+            if (!b) return;
+            const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : undefined; };
+            const set = (cle, v) => { if (v !== undefined) b[cle] = v; };
+            set('compagnie', val('liv-cie'));
+            set('compagnie_autre', val('liv-cie-autre'));
+            set('gare', val('liv-gare'));
+            set('rdv_lieu', val('liv-rdv-lieu'));
+            const date = val('liv-rdv-date');
+            if (date !== undefined) b.rdv_date = date ? new Date(date).toISOString() : '';
+        }
+
+        function _livPosition(cle) {
+            if (!navigator.geolocation) { showToast('📍 Position indisponible sur cet appareil'); return; }
+            _livLireFormulaire();
+            showToast('📍 Recherche de votre position…');
+            navigator.geolocation.getCurrentPosition(pos => {
+                if (!window._livBrouillon) return;
+                window._livBrouillon[cle] = pos.coords.latitude.toFixed(5) + ',' + pos.coords.longitude.toFixed(5);
+                _livDessinerModale();
+                showToast('✅ Position ajoutée');
+            }, () => showToast('📍 Position refusée ou introuvable (facultatif)'), { enableHighAccuracy: true, timeout: 10000 });
+        }
+
+        function confirmerModeLivraison() {
+            const groupe = _panierCourant();
+            const b = window._livBrouillon;
+            if (!groupe || !b) return;
+            _livLireFormulaire();
+            const err = document.getElementById('liv-erreur');
+            const montrer = msg => { if (err) { err.textContent = '⚠️ ' + msg; err.style.display = 'block'; } };
+            if (!b.mode) return montrer('Choisissez un mode de livraison.');
+            const info = window._livDevis[groupe.cle]?.data?.modes?.[b.mode];
+            if (info && !info.dispo) return montrer(info.raison || 'Ce mode est indisponible pour ce panier.');
+            const manque = _livManque(b.mode, b);
+            if (manque) return montrer(manque + '.');
+            window._livChoix[groupe.cle] = { ...b };
+            _livSauver();
+            fermerModeLivraison();
+            _rafraichirResume();
+            showToast(LIV_MODES[b.mode].icone + ' ' + LIV_MODES[b.mode].nom + ' choisi pour ce panier');
+        }
+
+        /** Retire du panier local les œuvres payées (les autres paniers restent). */
+        function _retirerDuPanierLocal(ids) {
+            const payes = new Set((ids || []).map(String));
+            if (!payes.size) return;
+            window._oeuvresPayees = window._oeuvresPayees || new Set();
+            payes.forEach(id => window._oeuvresPayees.add(id));
+            cartItems = cartItems.filter(i => !payes.has(String(i.id || i.artwork_id)));
+            window.cartItems = cartItems;
+            try { safeStorage.set('arkyl_cart', cartItems); } catch (e) {}
+            updateBadges();
         }
 
         function getDeliveryDate(maxWorkDays) {
@@ -4290,95 +4648,6 @@ function safeUrl(value) {
             }
             return `${jours[d.getDay()]} ${d.getDate()} ${mois[d.getMonth()]}`;
         }
-
-        // ── Compagnies transport interurbain CI ─────────────────────────
-        if (typeof window.COMPAGNIES_TRANSPORT_CI === 'undefined') window.COMPAGNIES_TRANSPORT_CI = [
-            { nom: 'Océan',          desc: 'Océan Transport — réseau Abidjan & intérieur' },
-            { nom: 'SBTA',           desc: 'Société de Bus et Transport en Afrique — national' },
-            { nom: 'CTE',            desc: 'Compagnie de Transport de l\'Est — Abengourou & Est CI' },
-            { nom: 'AT',             desc: 'Abidjan Transit — liaisons urbaines & périurbaines' },
-            { nom: 'UTB',            desc: 'Union des Transports de Bouaké — réseau national' },
-            { nom: 'STIF',           desc: 'Société de Transport Interurbain — Daloa & national' },
-            { nom: 'STGB',           desc: 'Société de Transport Grand Bassam' },
-            { nom: 'Sans Frontières',desc: 'Liaisons CI, Burkina Faso, Mali' },
-            { nom: 'MST',            desc: 'Mon Service Transport — Abidjan & intérieur' },
-            { nom: 'KTC',            desc: 'Korhogo Transport & Compagnie — Nord CI' },
-            { nom: 'Trans Ivoir',    desc: 'Liaisons interurbaines Centre-Ouest' },
-            { nom: 'Bouaké Express', desc: 'Bouaké ↔ Abidjan express' },
-            { nom: 'SOTRA',          desc: 'Transport urbain Abidjan & grandes villes' },
-            { nom: 'Autre',          desc: 'Autre compagnie / taxi-brousse' },
-        ];
-        var COMPAGNIES_TRANSPORT_CI = window.COMPAGNIES_TRANSPORT_CI;
-
-        if (typeof window.transportCompagnie === 'undefined') window.transportCompagnie = (function() {
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                const raw = localStorage.getItem('arkyl_transport_cie_' + uid);
-                return raw ? JSON.parse(raw) : '';
-            } catch(e) { return ''; }
-        })();
-        var transportCompagnie = window.transportCompagnie;
-
-        function _saveTransportCompagnie(nom) {
-            transportCompagnie = nom;
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                localStorage.setItem('arkyl_transport_cie_' + uid, JSON.stringify(nom));
-            } catch(e) {}
-        }
-
-        // renderTransportList — remplacé par input libre dans la modale ouvrirModeLivraison()
-
-        // selectionnerCompagnie — géré par la modale ouvrirModeLivraison()
-
-        // ── Lieu Main propre — persisté par compte ─────────────────────
-        if (typeof window.mainPropreLieu === 'undefined') window.mainPropreLieu = (function() {
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                const raw = localStorage.getItem('arkyl_mainpropre_lieu_' + uid);
-                return raw ? JSON.parse(raw) : '';
-            } catch(e) { return ''; }
-        })();
-        var mainPropreLieu = window.mainPropreLieu;
-
-        function _saveMainPropreLieu(lieu) {
-            mainPropreLieu = lieu;
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                localStorage.setItem('arkyl_mainpropre_lieu_' + uid, JSON.stringify(lieu));
-            } catch(e) {}
-        }
-
-        // confirmerLieuMainPropre — géré par la modale ouvrirModeLivraison()
-
-        // Ville La Poste — persistée par compte
-        // ✅ Cache de destination La Poste : {pays, ville, zone, paysOrigine}
-        //    Remplace l'ancienne string posteVille (qui ignorait le pays de l'artiste)
-        if (typeof window.posteDestination === 'undefined') window.posteDestination = (function() {
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                // Nettoyer l'ancien cache texte libre (arkyl_poste_ville_X) → invalide
-                localStorage.removeItem('arkyl_poste_ville_' + uid);
-                const raw = localStorage.getItem('arkyl_poste_dest_' + uid);
-                return raw ? JSON.parse(raw) : null;
-            } catch(e) { return null; }
-        })();
-        var posteDestination = window.posteDestination;
-        // Compatibilité : posteVille = ville texte pour l'affichage dans le bouton
-        var posteVille = posteDestination ? (posteDestination.ville + ', ' + posteDestination.pays) : '';
-
-        function _savePosteDestination(pays, ville, zone, paysOrigine) {
-            posteDestination = { pays, ville, zone, paysOrigine };
-            posteVille = ville + ', ' + pays;
-            window.posteDestination = posteDestination;
-            try {
-                const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'guest';
-                localStorage.removeItem('arkyl_poste_ville_' + uid); // purger ancien cache
-                localStorage.setItem('arkyl_poste_dest_' + uid, JSON.stringify(posteDestination));
-            } catch(e) {}
-        }
-
-        // confirmerVillePoste — géré par la modale ouvrirModeLivraison()
 
         // ─── 180 PAYS PAR ZONE TARIFAIRE ─────────────────────────────────────
         // Zone : ci | uemoa | afrique | europe | international
@@ -4563,232 +4832,6 @@ function safeUrl(value) {
             liste.map(p => ({ ...p, zone }))
         );
 
-        // Zone depuis code ISO
-        function zoneDepuisPays(codeISO) {
-            const p = TOUS_PAYS.find(p => p.code === codeISO);
-            return p?.zone || 'international';
-        }
-
-        // Cache des villes chargées
-        const _villesCache = {};
-
-        // Charger les villes d'un pays via CountriesNow (gratuit, pas de clé API)
-        async function chargerVillesPays(codeISO) {
-            if (_villesCache[codeISO]) return _villesCache[codeISO];
-            try {
-                const resp = await fetch('https://countriesnow.space/api/v0.1/countries/cities', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ iso2: codeISO })
-                });
-                const data = await resp.json();
-                const villes = (data?.data || []).sort();
-                _villesCache[codeISO] = villes;
-                return villes;
-            } catch(e) {
-                console.warn('Villes non disponibles pour', codeISO, e.message);
-                _villesCache[codeISO] = [];
-                return [];
-            }
-        }
-
-        // ─── MODALE MODE DE LIVRAISON (REFONTE) ─────────────────────────
-        function ouvrirModeLivraison() {
-            if (!document.getElementById('liv-modal-anim')) {
-                const s = document.createElement('style');
-                s.id = 'liv-modal-anim';
-                s.textContent = `
-                    @keyframes slideUp{from{transform:translateY(100%)}to{transform:translateY(0)}}
-                    .liv-option{transition:border .15s,background .15s;}
-                    .liv-select{width:100%;padding:10px 12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:white;font-size:13px;box-sizing:border-box;appearance:none;cursor:pointer;margin-top:4px;}
-                    .liv-select option{background:#1a1a2e;color:white;}
-                    .liv-select:disabled{opacity:0.4;cursor:not-allowed;}
-                    .liv-tarif-preview{background:rgba(212,175,55,0.12);border:1px solid rgba(212,175,55,0.4);border-radius:10px;padding:11px 14px;margin-top:10px;display:flex;justify-content:space-between;align-items:center;}
-                    .liv-loading{text-align:center;padding:10px;font-size:12px;opacity:0.5;}
-                `;
-                document.head.appendChild(s);
-            }
-
-            let modal = document.getElementById('modaleLivraison');
-            if (!modal) {
-                modal = document.createElement('div');
-                modal.id = 'modaleLivraison';
-                modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:9999;display:flex;align-items:flex-end;justify-content:center;';
-                modal.onclick = e => { if (e.target === modal) fermerModeLivraison(); };
-                document.body.appendChild(modal);
-            }
-
-            const modeActuel  = window._modeEnCours || document.getElementById('selected-shipping-mode')?.value || 'poste';
-            const savedCode   = window._savedPostePays || 'CI';
-            const savedVille  = posteVille || '';
-
-            // Options pays groupées par zone
-            const zoneLabels = { ci: "Côte d'Ivoire", uemoa: 'Zone UEMOA', afrique: 'Afrique', europe: 'Europe', international: 'International' };
-            const optsPays = Object.entries(PAYS_PAR_ZONE).map(([zone, liste]) =>
-                `<optgroup label="── ${zoneLabels[zone]} ──" style="color:#d4af37;background:#111;">` +
-                liste.map(p => `<option value="${p.code}" ${p.code === savedCode ? 'selected' : ''}>${escapeHtml(p.nom)}</option>`).join('') +
-                `</optgroup>`
-            ).join('');
-
-            const optStyle = m => m === modeActuel
-                ? 'border:2px solid rgba(212,175,55,0.6);background:rgba(212,175,55,0.08);'
-                : 'border:2px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.04);';
-
-            modal.innerHTML = `
-                <div style="background:#1a1a2e;border-radius:24px 24px 0 0;width:100%;max-width:520px;padding:28px 24px 36px;border-top:1px solid rgba(212,175,55,0.25);animation:slideUp 0.3s ease;max-height:92vh;overflow-y:auto;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;">
-                        <h3 style="margin:0;font-size:18px;font-weight:700;color:white;">🚚 Mode de livraison</h3>
-                        <button onclick="fermerModeLivraison()" style="background:rgba(255,255,255,0.1);border:none;color:white;width:32px;height:32px;border-radius:50%;font-size:18px;cursor:pointer;">×</button>
-                    </div>
-
-                    <!-- Option La Poste -->
-                    <div class="liv-option ${modeActuel === 'poste' ? 'liv-active' : ''}" onclick="selectionnerModeLivraison('poste', this)" style="display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;margin-bottom:10px;cursor:pointer;border:2px solid ${modeActuel === 'poste' ? 'rgba(212,175,55,0.6)' : 'rgba(255,255,255,0.1)'};background:${modeActuel === 'poste' ? 'rgba(212,175,55,0.1)' : 'rgba(255,255,255,0.04)'};">
-                        <span style="font-size:26px;">📮</span>
-                        <div style="flex:1;">
-                            <div style="font-weight:700;color:white;font-size:15px;">La Poste</div>
-                            <div style="font-size:12px;opacity:0.6;margin-top:2px;">3–5 jours · Livraison à domicile</div>
-                            <div id="poste-detail-modal" style="margin-top:${modeActuel === 'poste' ? '12px' : '0'};display:${modeActuel === 'poste' ? 'block' : 'none'};">
-                                <!-- Pays de destination -->
-                                <select id="modal-poste-pays" onclick="event.stopPropagation()" onchange="chargerVillesDestination()"
-                                    style="width:100%;padding:9px 12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:white;font-size:13px;box-sizing:border-box;margin-bottom:8px;appearance:none;cursor:pointer;">
-                                    <option value="">🌍 Choisir le pays de destination…</option>
-                                    ${buildPaysOptions()}
-                                </select>
-                                <!-- Ville de destination (chargée dynamiquement) -->
-                                <select id="modal-poste-ville" onclick="event.stopPropagation()" onchange="recalculerFraisDepuisModal()"
-                                    style="width:100%;padding:9px 12px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:white;font-size:13px;box-sizing:border-box;appearance:none;cursor:pointer;" disabled>
-                                    <option value="">Sélectionnez d'abord un pays</option>
-                                </select>
-                                <div id="ville-loading" style="display:none;font-size:11px;color:#90caf9;margin-top:4px;">⏳ Chargement des villes…</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ══ TRANSPORT EN COMMUN ══ -->
-                    <div class="liv-option" id="opt-transport" onclick="selectionnerModeLivraison('transport',this)"
-                        style="${optStyle('transport')}display:flex;align-items:center;gap:14px;border-radius:14px;margin-bottom:10px;padding:16px;cursor:pointer;">
-                        <span style="font-size:26px;">🚌</span>
-                        <div style="flex:1;">
-                            <div style="font-weight:700;color:white;font-size:15px;">Transport en commun</div>
-                            <div style="font-size:12px;opacity:0.6;margin-top:2px;">4–7 jours · Récupération en gare routière</div>
-                            <div id="transport-detail-modal" style="display:${modeActuel==='transport'?'block':'none'};margin-top:12px;" onclick="event.stopPropagation()">
-                                <input id="modal-transport-cie" type="text" placeholder="Compagnie (ex: Océan, UTB, STIF…)" value="${transportCompagnie||''}"
-                                    class="liv-select" style="margin-top:0;">
-                            </div>
-                        </div>
-                        <span style="font-weight:700;color:var(--ocre,#d4af37);white-space:nowrap;">10% du prix</span>
-                    </div>
-
-                    <!-- ══ MAIN PROPRE ══ -->
-                    <div class="liv-option" id="opt-mainpropre" onclick="selectionnerModeLivraison('mainpropre',this)"
-                        style="${optStyle('mainpropre')}display:flex;align-items:center;gap:14px;border-radius:14px;margin-bottom:22px;padding:16px;cursor:pointer;">
-                        <span style="font-size:26px;">🤝</span>
-                        <div style="flex:1;">
-                            <div style="font-weight:700;color:white;font-size:15px;">Main propre</div>
-                            <div style="font-size:12px;opacity:0.6;margin-top:2px;">Sur rendez-vous · Lieu public uniquement</div>
-                            <div id="mainpropre-detail-modal" style="display:${modeActuel==='mainpropre'?'block':'none'};margin-top:12px;" onclick="event.stopPropagation()">
-                                <input id="modal-mainpropre-lieu" type="text" placeholder="Lieu public (ex: Marché Cocody, Mall Playtime…)"
-                                    value="${mainPropreLieu||''}" class="liv-select" style="margin-top:0;">
-                                <p style="font-size:11px;color:#f59e0b;margin:6px 0 0;">⚠️ Lieu isolé ou privé = refus de livraison</p>
-                            </div>
-                        </div>
-                        <span style="font-weight:700;color:#4caf50;white-space:nowrap;">Gratuit</span>
-                    </div>
-
-                    <button id="btn-confirmer-livraison" onclick="confirmerModeLivraison()"
-                        style="width:100%;padding:15px;background:linear-gradient(135deg,var(--terre-cuite,#c46a4b),var(--terre-sombre,#8b3a20));border:none;border-radius:14px;color:white;font-size:16px;font-weight:700;cursor:pointer;letter-spacing:0.5px;">
-                        ✓ Confirmer ce mode
-                    </button>
-                </div>
-            `;
-            modal.style.display = 'flex';
-            window._modeEnCours = modeActuel;
-
-            // Charger les villes du pays sauvegardé au démarrage
-            if (modeActuel === 'poste') {
-                livOnPaysChange(savedCode, savedVille);
-            }
-        }
-
-        // ── Changement de pays : charger les villes dynamiquement ─────────
-        async function livOnPaysChange(codeISO, villePreselectionnee) {
-            window._savedPostePays = codeISO;
-            const sel = document.getElementById('modal-ville-select');
-            if (!sel) return;
-
-            // Afficher état chargement
-            sel.innerHTML = '<option value="">⏳ Chargement des villes…</option>';
-            sel.disabled = true;
-            document.getElementById('poste-tarif-preview').style.display = 'none';
-
-            const villes = await chargerVillesPays(codeISO);
-
-            if (villes.length === 0) {
-                // Aucune ville disponible pour ce pays — pas de champ libre
-                sel.innerHTML = '<option value="">⚠️ Villes indisponibles — réessayez</option>';
-                sel.disabled = true;
-                // Toast d'info
-                showToast('⚠️ Impossible de charger les villes pour ce pays. Vérifiez votre connexion.');
-                return;
-            }
-
-            // Remplir le sélecteur
-            const vPresel = villePreselectionnee || '';
-            sel.innerHTML = '<option value="">— Choisir une ville —</option>' +
-                villes.map(v => `<option value="${v}" ${v === vPresel ? 'selected' : ''}>${v}</option>`).join('');
-            sel.disabled = false;
-
-            // Si une ville était présélectionnée, calculer le tarif immédiatement
-            if (vPresel && villes.includes(vPresel)) {
-                livOnVilleChange(vPresel);
-            }
-        }
-
-        // ── Changement de ville : recalculer le tarif ─────────────────────
-        function livOnVilleChange(ville) {
-            _savePosteVille(ville);
-            if (!ville) {
-                document.getElementById('poste-tarif-preview').style.display = 'none';
-                return;
-            }
-            const codeISODest = window._savedPostePays || 'CI';
-            const paysNomDest = TOUS_PAYS.find(p => p.code === codeISODest)?.nom || ville;
-            const destStr     = paysNomDest + ' ' + ville;
-
-            // ✅ Calcul multi-origines : chaque œuvre utilise SON pays de provenance
-            const items = window.cartItems || [];
-            const poidsTotal = items.reduce((s, i) => s + ((i.weight_g || 500) * (i.quantity || 1)), 0);
-            const calcul = calculerFraisPosteMultiOrigines(items, destStr);
-
-            window._posteCalcDetail = {
-                poidsTotal,
-                zone: calcul.zonePrincipale || 'ci',
-                dest: ville + ', ' + paysNomDest,
-                cout: calcul.cout,
-                details: calcul.details
-            };
-
-            const preview = document.getElementById('poste-tarif-preview');
-            const detTxt  = document.getElementById('tarif-detail-txt');
-            const montant = document.getElementById('tarif-montant');
-            if (preview && detTxt && montant) {
-                const kg = (poidsTotal / 1000).toFixed(2).replace('.', ',');
-                // Afficher les provenances multiples si besoin
-                const originesEtrangeres = (calcul.details || [])
-                    .filter(d => d.orig && d.orig !== "cote d'ivoire")
-                    .map(d => `<span style="opacity:0.55;font-size:11px;">🌍 ${escapeHtml(d.title)} : ${d.orig} → ${paysNomDest}</span>`)
-                    .join('<br>');
-                detTxt.innerHTML = `Zone <strong style="color:#d4af37">${nomZonePostale(calcul.zonePrincipale||'ci')}</strong> · ${kg} kg`
-                    + (originesEtrangeres ? '<br>' + originesEtrangeres : '')
-                    + `<br><span style="opacity:0.6">${escapeHtml(ville)}</span>`;
-                montant.textContent = formatPrice(calcul.cout);
-                preview.style.display = 'flex';
-            }
-        }
-
-        // ── Mise à jour tarif (alias pour compatibilité) ─────────────────
-        function livMettreAJourTarif(codeISO, ville) { livOnVilleChange(ville); }
-
         // ═══════════════════════════════════════════════════════════════════
         // FORMULAIRE OEUVRE — Chargement dynamique des villes selon le pays
         // Accessible globalement (appelé depuis onchange dans 2-pages-content.html)
@@ -4879,484 +4922,6 @@ function safeUrl(value) {
             if (hint) hint.textContent = "Ville où se trouve l'œuvre";
         };
 
-        if (typeof window._modeEnCours === 'undefined') window._modeEnCours = null;
-
-        function selectionnerModeLivraison(mode, el) {
-            window._modeEnCours = mode;
-            // Style des options
-            ['poste','transport','mainpropre'].forEach(m => {
-                const opt = document.getElementById('opt-' + m);
-                if (opt) {
-                    opt.style.border    = m === mode ? '2px solid rgba(212,175,55,0.6)' : '2px solid rgba(255,255,255,0.1)';
-                    opt.style.background = m === mode ? 'rgba(212,175,55,0.08)' : 'rgba(255,255,255,0.04)';
-                }
-                const det = document.getElementById(m + '-detail-modal');
-                if (det) det.style.display = m === mode ? 'block' : 'none';
-            });
-            // Afficher le tarif poste si on bascule sur poste
-            if (mode === 'poste') {
-                const pays = window._savedPostePays || 'ci';
-                const ville = posteVille || '';
-                livMettreAJourTarif(pays, ville);
-                document.getElementById('poste-tarif-preview').style.display = 'flex';
-            }
-        }
-
-        function confirmerModeLivraison() {
-            const mode = window._modeEnCours || document.getElementById('selected-shipping-mode')?.value || 'poste';
-            const icons = { poste: '📮', transport: '🚌', mainpropre: '🤝' };
-
-            // ── Validation et sauvegarde ──────────────────────────────────
-            if (mode === 'poste') {
-                // Prendre la valeur du select ou du champ libre
-                const selVille   = document.getElementById('modal-ville-select')?.value.trim();
-                const libreVille = document.getElementById('modal-poste-ville-libre')?.value.trim();
-                const destVille  = selVille || libreVille || '';
-                if (!destVille) { showToast('⚠️ Choisissez un pays et une ville de destination'); return; }
-                _savePosteVille(destVille);
-                const pays = window._savedPostePays || 'ci';
-                livMettreAJourTarif(pays, destVille);
-            } else if (mode === 'transport') {
-                const val = document.getElementById('modal-transport-cie')?.value.trim();
-                if (!val) { showToast('⚠️ Indiquez la compagnie de transport'); return; }
-                _saveTransportCompagnie(val);
-            } else if (mode === 'mainpropre') {
-                const val = document.getElementById('modal-mainpropre-lieu')?.value.trim();
-                if (!val) { showToast('⚠️ Indiquez le lieu de rendez-vous'); return; }
-                _saveMainPropreLieu(val);
-            }
-
-            // ── Calcul du coût ────────────────────────────────────────────
-            let cost, priceLabel;
-            if (mode === 'poste') {
-                // ✅ Récupérer pays + ville depuis les selects de la modale
-                const selectPays  = document.getElementById('modal-poste-pays');
-                const selectVille = document.getElementById('modal-poste-ville');
-                const paysClient  = selectPays?.value  || posteDestination?.pays  || '';
-                const villeClient = selectVille?.value || posteDestination?.ville || '';
-
-                if (!paysClient || !villeClient) {
-                    showToast('📍 Veuillez choisir un pays ET une ville de destination');
-                    return;
-                }
-
-                // ✅ Zone = pays artiste (origine) → pays client (destination)
-                const paysOrigine = getPaysOrigine();
-                const zoneOrigine = detecterZoneDepuisPays(paysOrigine);
-                const zoneDest    = detecterZoneDepuisPays(paysClient);
-                const ordreZones  = ['ci','uemoa','afrique','europe','international'];
-                const zoneFinale  = ordreZones[Math.max(ordreZones.indexOf(zoneOrigine), ordreZones.indexOf(zoneDest))];
-
-                const poidsTotal  = cartItems.reduce((s, i) => s + ((i.weight_g || 500) * (i.quantity || 1)), 0);
-                const calcul      = calculerFraisPoste(poidsTotal, null, zoneFinale);
-                cost = calcul.cout;
-
-                // ✅ Sauvegarder dans le nouveau cache objet (purge l'ancien cache texte)
-                _savePosteDestination(paysClient, villeClient, zoneFinale, paysOrigine);
-
-                window._posteCalcDetail = {
-                    poidsTotal, zone: zoneFinale,
-                    dest: villeClient + ', ' + paysClient,
-                    cout: cost, paysOrigine
-                };
-                priceLabel = formatPrice(cost);
-            } else if (mode === 'transport') {
-                const sub     = (window.cartItems || []).reduce((s, i) => s + (i.price || 0) * (i.quantity || 1), 0);
-                cost          = Math.round(sub * 0.10);
-                priceLabel    = formatPrice(cost) + ' (10%)';
-            } else {
-                cost          = 0;
-                priceLabel    = 'Gratuit';
-            }
-
-            // ── Mise à jour du panier ─────────────────────────────────────
-            const modeInput = document.getElementById('selected-shipping-mode');
-            const costInput = document.getElementById('selected-shipping-cost');
-            if (modeInput) modeInput.value = mode;
-            if (costInput) costInput.value = cost;
-
-            const labels = {
-                poste:      '📮 La Poste · ' + (posteVille || ''),
-                transport:  '🚌 Transport · ' + (transportCompagnie || ''),
-                mainpropre: '🤝 Main propre · ' + (mainPropreLieu || '')
-            };
-            const btn = document.getElementById('shipping-mode-btn');
-            if (btn) {
-                document.getElementById('shipping-mode-icon').textContent  = icons[mode];
-                document.getElementById('shipping-mode-label').textContent = labels[mode];
-                document.getElementById('shipping-mode-price').textContent = priceLabel;
-            }
-
-            // ── Toast de confirmation ─────────────────────────────────────
-            if (mode === 'poste' && window._posteCalcDetail) {
-                const det = window._posteCalcDetail;
-                const kg  = (det.poidsTotal / 1000).toFixed(2).replace('.', ',');
-                showToast(`📮 ${kg} kg · Zone ${nomZonePostale(det.zone)} → ${formatPrice(det.cout)}`);
-            } else {
-                showToast('✅ Mode de livraison enregistré !');
-            }
-
-            _afficherDetailPortPoste();
-            updateCartTotal();
-            fermerModeLivraison();
-        }
-
-        function _afficherDetailPortPoste() {
-            const existing = document.getElementById('poste-port-detail');
-            if (existing) existing.remove();
-            if (!window._posteCalcDetail) return;
-            const d = window._posteCalcDetail;
-            const kg = (d.poidsTotal / 1000).toFixed(2).replace('.', ',');
-            const shippingSection = document.querySelector('.shipping-section');
-            if (!shippingSection) return;
-            const div = document.createElement('div');
-            div.id = 'poste-port-detail';
-            div.style.cssText = 'margin-top:8px;padding:10px 14px;background:rgba(212,175,55,0.08);border:1px solid rgba(212,175,55,0.25);border-radius:10px;font-size:12px;color:rgba(255,255,255,0.75);line-height:1.6;';
-            div.innerHTML = `<strong style="color:#d4af37;">📦 Détail du port :</strong><br>`
-                + `Poids total estimé : <strong>${kg} kg</strong><br>`
-                + `Zone : <strong>${nomZonePostale(d.zone)}</strong><br>`
-                + `Frais de port : <strong style="color:#d4af37;">${formatPrice(d.cout)}</strong>`
-                + (cartItems.some(i => !i.weight_g) ? `<br><em style="opacity:0.5;">⚠️ Certaines œuvres n'ont pas de poids renseigné — 500g appliqués par défaut.</em>` : '');
-            shippingSection.appendChild(div);
-        }
-
-        function fermerModeLivraison() {
-            const modal = document.getElementById('modaleLivraison');
-            if (modal) modal.remove();
-            _modeEnCours = null;
-        }
-
-        // Compatibilité — ancien selectShipping toujours lisible si appelé ailleurs
-        function selectShipping(el) {
-            ouvrirModeLivraison();
-        }
-
-
-        // ══════════════════════════════════════════════════════════════
-        //  TARIFS LA POSTE — barèmes SOCOPCI (Côte d'Ivoire) réels
-        //  5 zones : CI domestique / UEMOA / Afrique / Europe / International
-        // ══════════════════════════════════════════════════════════════
-        // Mapping pays → zone tarifaire (utilisé par detecterZoneDepuisPays)
-        const PAYS_ZONES = {
-            // Zone CI
-            "Côte d'Ivoire": 'ci', "Cote d'Ivoire": 'ci', 'Ivory Coast': 'ci',
-            // Zone UEMOA
-            'Bénin': 'uemoa', 'Benin': 'uemoa', 'Burkina Faso': 'uemoa', 'Guinée-Bissau': 'uemoa',
-            'Guinea-Bissau': 'uemoa', 'Mali': 'uemoa', 'Niger': 'uemoa', 'Sénégal': 'uemoa', 'Senegal': 'uemoa', 'Togo': 'uemoa',
-            // Zone Afrique
-            'Ghana': 'afrique', 'Nigeria': 'afrique', 'Cameroun': 'afrique', 'Cameroon': 'afrique',
-            'Guinée': 'afrique', 'Guinea': 'afrique', 'Sierra Leone': 'afrique', 'Liberia': 'afrique',
-            'Mauritanie': 'afrique', 'Mauritania': 'afrique', 'Cap-Vert': 'afrique', 'Cape Verde': 'afrique',
-            'Maroc': 'afrique', 'Morocco': 'afrique', 'Algérie': 'afrique', 'Algeria': 'afrique',
-            'Tunisie': 'afrique', 'Tunisia': 'afrique', 'Libye': 'afrique', 'Libya': 'afrique',
-            'Égypte': 'afrique', 'Egypt': 'afrique', 'Soudan': 'afrique', 'Sudan': 'afrique',
-            'Éthiopie': 'afrique', 'Ethiopia': 'afrique', 'Érythrée': 'afrique', 'Eritrea': 'afrique',
-            'Djibouti': 'afrique', 'Somalie': 'afrique', 'Somalia': 'afrique', 'Kenya': 'afrique',
-            'Ouganda': 'afrique', 'Uganda': 'afrique', 'Tanzanie': 'afrique', 'Tanzania': 'afrique',
-            'Rwanda': 'afrique', 'Burundi': 'afrique', 'Congo': 'afrique', 'DR Congo': 'afrique',
-            'Gabon': 'afrique', 'Guinée équatoriale': 'afrique', 'Equatorial Guinea': 'afrique',
-            'São Tomé-et-Príncipe': 'afrique', 'Sao Tome and Principe': 'afrique',
-            'République centrafricaine': 'afrique', 'Central African Republic': 'afrique',
-            'Tchad': 'afrique', 'Chad': 'afrique', 'Angola': 'afrique', 'Zambie': 'afrique', 'Zambia': 'afrique',
-            'Zimbabwe': 'afrique', 'Mozambique': 'afrique', 'Malawi': 'afrique',
-            'Madagascar': 'afrique', 'Comores': 'afrique', 'Comoros': 'afrique',
-            'Afrique du Sud': 'afrique', 'South Africa': 'afrique', 'Namibie': 'afrique', 'Namibia': 'afrique',
-            'Botswana': 'afrique', 'Lesotho': 'afrique', 'Eswatini': 'afrique', 'Swaziland': 'afrique',
-            'Seychelles': 'afrique', 'Maurice': 'afrique', 'Mauritius': 'afrique',
-            'Réunion': 'afrique', 'Mayotte': 'afrique',
-            'Gambie': 'afrique', 'Gambia': 'afrique', 'Guinée conakry': 'afrique',
-            'Libéria': 'afrique', "Côte d'Ivoire (CI)": 'ci',
-            // Zone Europe
-            'France': 'europe', 'Belgique': 'europe', 'Belgium': 'europe',
-            'Suisse': 'europe', 'Switzerland': 'europe', 'Luxembourg': 'europe',
-            'Allemagne': 'europe', 'Germany': 'europe', 'Autriche': 'europe', 'Austria': 'europe',
-            'Italie': 'europe', 'Italy': 'europe', 'Espagne': 'europe', 'Spain': 'europe',
-            'Portugal': 'europe', 'Pays-Bas': 'europe', 'Netherlands': 'europe',
-            'Royaume-Uni': 'europe', 'United Kingdom': 'europe', 'Ireland': 'europe', 'Irlande': 'europe',
-            'Suède': 'europe', 'Sweden': 'europe', 'Norvège': 'europe', 'Norway': 'europe',
-            'Danemark': 'europe', 'Denmark': 'europe', 'Finlande': 'europe', 'Finland': 'europe',
-            'Islande': 'europe', 'Iceland': 'europe', 'Pologne': 'europe', 'Poland': 'europe',
-            'Tchéquie': 'europe', 'Czech Republic': 'europe', 'Slovaquie': 'europe', 'Slovakia': 'europe',
-            'Hongrie': 'europe', 'Hungary': 'europe', 'Roumanie': 'europe', 'Romania': 'europe',
-            'Bulgarie': 'europe', 'Bulgaria': 'europe', 'Croatie': 'europe', 'Croatia': 'europe',
-            'Serbie': 'europe', 'Serbia': 'europe', 'Grèce': 'europe', 'Greece': 'europe',
-            'Turquie': 'europe', 'Turkey': 'europe', 'Ukraine': 'europe', 'Belarus': 'europe',
-            'Moldavie': 'europe', 'Moldova': 'europe', 'Slovénie': 'europe', 'Slovenia': 'europe',
-            'Macédoine': 'europe', 'North Macedonia': 'europe', 'Albanie': 'europe', 'Albania': 'europe',
-            'Bosnie': 'europe', 'Bosnia and Herzegovina': 'europe', 'Kosovo': 'europe',
-            'Monténégro': 'europe', 'Montenegro': 'europe', 'Lituanie': 'europe', 'Lithuania': 'europe',
-            'Lettonie': 'europe', 'Latvia': 'europe', 'Estonie': 'europe', 'Estonia': 'europe',
-            'Chypre': 'europe', 'Cyprus': 'europe', 'Malte': 'europe', 'Malta': 'europe',
-        };
-
-        function detecterZoneDepuisPays(nomPays) {
-            if (!nomPays) return 'international';
-            return PAYS_ZONES[nomPays] || 'international';
-        }
-
-        // ✅ Compatibilité ancienne fonction (utilisée ailleurs avec texte libre)
-        function detecterZonePostale(destination) {
-            if (!destination) return 'ci';
-            const d = destination.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
-            const uemoa = ['senegal','mali','burkina','niger','benin','togo','guinee-bissau','guinee bissau'];
-            if (uemoa.some(v => d.includes(v))) return 'uemoa';
-            const ci = ['abidjan','bouake','yamoussoukro','daloa','san pedro','korhogo','cote d\'ivoire','ivory coast'];
-            if (ci.some(v => d.includes(v))) return 'ci';
-            const africa = ['ghana','nigeria','cameroun','cameroon','conakry','liberia','mauritanie','maroc','algerie',
-                'tunisie','egypte','ethiopie','kenya','tanzanie','afrique','angola','congo','gabon','rwanda','soudan'];
-            if (africa.some(v => d.includes(v))) return 'afrique';
-            const europe = ['france','belgique','suisse','allemagne','italie','espagne','portugal','royaume-uni',
-                'pays-bas','autriche','suede','norvege','danemark','finlande','pologne','grece','turquie','europe'];
-            if (europe.some(v => d.includes(v))) return 'europe';
-            return 'international';
-        }
-
-        // ✅ calculerFraisPoste — calcule le tarif postal depuis la zone tarifaire
-        //    zoneDirecte (3e arg) prioritaire → sinon déduite depuis destination texte
-        function calculerFraisPoste(poidsGrammes, destination, zoneDirecte) {
-            const bareme = {
-                paliers: [
-                    [  250,   1000,   2500,   4000,   7500,  10000],
-                    [  500,   1500,   3500,   6000,  11000,  15000],
-                    [ 1000,   2500,   5500,   9000,  16000,  22000],
-                    [ 2000,   3500,   8000,  13000,  24000,  32000],
-                    [ 3000,   5000,  11000,  18000,  33000,  44000],
-                    [ 5000,   7000,  15000,  25000,  46000,  62000],
-                    [10000,  10000,  22000,  36000,  68000,  90000],
-                    [15000,  13500,  29000,  48000,  88000, 118000],
-                    [20000,  17000,  36000,  60000, 108000, 145000],
-                    [30000,  22000,  46000,  76000, 138000, 185000],
-                ],
-                zoneIndex: { ci:1, uemoa:2, afrique:3, europe:4, international:5 }
-            };
-            // ✅ zoneDirecte prioritaire (calculée depuis pays artiste → pays client)
-            const zone = zoneDirecte || detecterZonePostale(destination || '');
-            const zIdx = bareme.zoneIndex[zone] || 5;
-            const poids = Math.max(1, poidsGrammes);
-            for (const palier of bareme.paliers) {
-                if (poids <= palier[0]) return { cout: palier[zIdx], zone };
-            }
-            const base = bareme.paliers[bareme.paliers.length - 1][zIdx];
-            const surplus = Math.ceil((poids - 30000) / 5000);
-            const extra = { ci: 4000, uemoa: 8000, afrique: 12000, europe: 22000, international: 30000 }[zone];
-            return { cout: base + surplus * extra, zone };
-        }
-
-        // ──────────────────────────────────────────────────────────────
-        // HELPERS PAYS/VILLES pour la modale de livraison La Poste
-        // ──────────────────────────────────────────────────────────────
-
-        // Construit les options du select "pays de destination"
-        function buildPaysOptions() {
-            const groupes = [
-                { label: "🇨🇮 Côte d'Ivoire", pays: ["Côte d'Ivoire"] },
-                { label: "🌍 Zone UEMOA", pays: ["Bénin","Burkina Faso","Guinée-Bissau","Mali","Niger","Sénégal","Togo"] },
-                { label: "🌍 Afrique", pays: [
-                    "Afrique du Sud","Algérie","Angola","Botswana","Burundi","Cameroun","Cap-Vert",
-                    "Comores","Congo","Djibouti","Égypte","Érythrée","Éthiopie","Eswatini","Gabon",
-                    "Gambie","Ghana","Guinée","Guinée équatoriale","Kenya","Lesotho","Liberia","Libye",
-                    "Madagascar","Malawi","Maurice","Mauritanie","Mozambique","Namibie","Nigeria",
-                    "Ouganda","Rwanda","São Tomé-et-Príncipe","Seychelles","Sierra Leone","Somalie",
-                    "Soudan","Tanzanie","Tchad","Tunisie","Zambie","Zimbabwe","Maroc",
-                    "République centrafricaine","DR Congo"
-                ]},
-                { label: "🌍 Europe", pays: [
-                    "Albanie","Allemagne","Autriche","Belarus","Belgique","Bosnie",
-                    "Bulgarie","Chypre","Croatie","Danemark","Espagne","Estonie",
-                    "Finlande","France","Grèce","Hongrie","Irlande","Islande",
-                    "Italie","Kosovo","Lettonie","Lituanie","Luxembourg","Macédoine",
-                    "Malte","Moldavie","Monténégro","Norvège","Pays-Bas","Pologne",
-                    "Portugal","Roumanie","Royaume-Uni","Serbie","Slovaquie","Slovénie",
-                    "Suède","Suisse","Tchéquie","Turquie","Ukraine"
-                ]},
-                { label: "🌐 International", pays: [
-                    "Afghanistan","Arabie Saoudite","Argentine","Australie","Bangladesh","Brésil",
-                    "Canada","Chili","Chine","Colombie","Corée du Sud","Cuba","Émirats Arabes Unis",
-                    "États-Unis","Géorgie","Inde","Indonésie","Irak","Iran","Israël","Japon",
-                    "Jordanie","Kazakhstan","Koweït","Liban","Malaisie","Mexique","Myanmar",
-                    "Népal","Nouvelle-Zélande","Oman","Pakistan","Palestine","Paraguay","Pérou",
-                    "Philippines","Qatar","Russie","Singapour","Sri Lanka","Syrie","Thaïlande",
-                    "Tonga","Ukraine","Uruguay","Viêt Nam","Yémen","Haïti","Jamaïque","Cuba",
-                    "Trinidad et Tobago","Barbade","Guyane","Suriname","Bolivie","Équateur",
-                    "Venezuela","Panama","Costa Rica","Guatemala","Honduras","El Salvador",
-                    "Nicaragua","Belize","République dominicaine","Porto Rico","Azerbaïdjan",
-                    "Arménie","Ouzbékistan","Kirghizstan","Tadjikistan","Turkménistan","Mongolie"
-                ]}
-            ];
-            return groupes.map(g =>
-                `<optgroup label="${escapeHtml(g.label)}">${g.pays.map(p => `<option value="${p}">${p}</option>`).join('')}</optgroup>`
-            ).join('');
-        }
-
-        // Détermine le pays d'origine dominant du panier (pays artiste)
-        function getPaysOrigine() {
-            if (!cartItems || cartItems.length === 0) return "Côte d'Ivoire";
-            // On prend le premier artiste du panier (hypothèse : 1 artiste ou tarif le plus défavorable)
-            const paysArtiste = cartItems[0]?.artist_country || "Côte d'Ivoire";
-            return paysArtiste;
-        }
-
-        // Charge les villes via CountriesNow API selon le pays sélectionné
-        async function chargerVillesDestination() {
-            const selectPays = document.getElementById('modal-poste-pays');
-            const selectVille = document.getElementById('modal-poste-ville');
-            const loading = document.getElementById('ville-loading');
-            if (!selectPays || !selectVille) return;
-
-            const pays = selectPays.value;
-            if (!pays) {
-                selectVille.innerHTML = '<option value="">Sélectionnez d\'abord un pays</option>';
-                selectVille.disabled = true;
-                return;
-            }
-
-            // Afficher chargement
-            selectVille.innerHTML = '<option value="">⏳ Chargement…</option>';
-            selectVille.disabled = true;
-            if (loading) loading.style.display = 'block';
-
-            // Mapping nom français → nom anglais pour l'API
-            const PAYS_EN = {
-                "Côte d'Ivoire": "Cote D'Ivoire", "Bénin": "Benin", "Burkina Faso": "Burkina Faso",
-                "Guinée-Bissau": "Guinea-Bissau", "Mali": "Mali", "Niger": "Niger",
-                "Sénégal": "Senegal", "Togo": "Togo", "Ghana": "Ghana", "Nigeria": "Nigeria",
-                "Cameroun": "Cameroon", "Guinée": "Guinea", "Sierra Leone": "Sierra Leone",
-                "Liberia": "Liberia", "Mauritanie": "Mauritania", "Maroc": "Morocco",
-                "Algérie": "Algeria", "Tunisie": "Tunisia", "Libye": "Libya", "Égypte": "Egypt",
-                "Soudan": "Sudan", "Éthiopie": "Ethiopia", "Érythrée": "Eritrea",
-                "Djibouti": "Djibouti", "Somalie": "Somalia", "Kenya": "Kenya",
-                "Ouganda": "Uganda", "Tanzanie": "Tanzania", "Rwanda": "Rwanda",
-                "Burundi": "Burundi", "Congo": "Republic Of The Congo", "DR Congo": "Democratic Republic Of The Congo",
-                "Gabon": "Gabon", "Guinée équatoriale": "Equatorial Guinea",
-                "São Tomé-et-Príncipe": "Sao Tome And Principe",
-                "République centrafricaine": "Central African Republic", "Tchad": "Chad",
-                "Angola": "Angola", "Zambie": "Zambia", "Zimbabwe": "Zimbabwe",
-                "Mozambique": "Mozambique", "Malawi": "Malawi", "Madagascar": "Madagascar",
-                "Comores": "Comoros", "Afrique du Sud": "South Africa", "Namibie": "Namibia",
-                "Botswana": "Botswana", "Lesotho": "Lesotho", "Eswatini": "Eswatini",
-                "Seychelles": "Seychelles", "Maurice": "Mauritius", "Cap-Vert": "Cape Verde",
-                "Gambie": "Gambia", "France": "France", "Belgique": "Belgium",
-                "Suisse": "Switzerland", "Luxembourg": "Luxembourg", "Allemagne": "Germany",
-                "Autriche": "Austria", "Italie": "Italy", "Espagne": "Spain",
-                "Portugal": "Portugal", "Pays-Bas": "Netherlands", "Royaume-Uni": "United Kingdom",
-                "Irlande": "Ireland", "Suède": "Sweden", "Norvège": "Norway",
-                "Danemark": "Denmark", "Finlande": "Finland", "Islande": "Iceland",
-                "Pologne": "Poland", "Tchéquie": "Czech Republic", "Slovaquie": "Slovakia",
-                "Hongrie": "Hungary", "Roumanie": "Romania", "Bulgarie": "Bulgaria",
-                "Croatie": "Croatia", "Serbie": "Serbia", "Grèce": "Greece",
-                "Turquie": "Turkey", "Ukraine": "Ukraine", "Belarus": "Belarus",
-                "Moldavie": "Moldova", "Slovénie": "Slovenia", "Macédoine": "North Macedonia",
-                "Albanie": "Albania", "Bosnie": "Bosnia and Herzegovina", "Kosovo": "Kosovo",
-                "Monténégro": "Montenegro", "Lituanie": "Lithuania", "Lettonie": "Latvia",
-                "Estonie": "Estonia", "Chypre": "Cyprus", "Malte": "Malta",
-                "États-Unis": "United States", "Canada": "Canada", "Mexique": "Mexico",
-                "Brésil": "Brazil", "Argentine": "Argentina", "Chili": "Chile",
-                "Colombie": "Colombia", "Pérou": "Peru", "Équateur": "Ecuador",
-                "Bolivie": "Bolivia", "Venezuela": "Venezuela", "Uruguay": "Uruguay",
-                "Paraguay": "Paraguay", "Guyane": "Guyana", "Suriname": "Suriname",
-                "Chine": "China", "Japon": "Japan", "Corée du Sud": "South Korea",
-                "Inde": "India", "Pakistan": "Pakistan", "Bangladesh": "Bangladesh",
-                "Népal": "Nepal", "Sri Lanka": "Sri Lanka", "Myanmar": "Myanmar",
-                "Thaïlande": "Thailand", "Viêt Nam": "Vietnam", "Philippines": "Philippines",
-                "Indonésie": "Indonesia", "Malaisie": "Malaysia", "Singapour": "Singapore",
-                "Australie": "Australia", "Nouvelle-Zélande": "New Zealand",
-                "Arabie Saoudite": "Saudi Arabia", "Émirats Arabes Unis": "United Arab Emirates",
-                "Qatar": "Qatar", "Koweït": "Kuwait", "Oman": "Oman", "Irak": "Iraq",
-                "Iran": "Iran", "Syrie": "Syria", "Liban": "Lebanon", "Israël": "Israel",
-                "Jordanie": "Jordan", "Russie": "Russia", "Kazakhstan": "Kazakhstan",
-                "Azerbaïdjan": "Azerbaijan", "Géorgie": "Georgia", "Haïti": "Haiti",
-                "Jamaïque": "Jamaica", "Cuba": "Cuba"
-            };
-
-            const paysEN = PAYS_EN[pays] || pays;
-
-            try {
-                const resp = await fetch('https://countriesnow.space/api/v0.1/countries/cities', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ country: paysEN })
-                });
-                const data = await resp.json();
-                const villes = data?.data || [];
-
-                if (loading) loading.style.display = 'none';
-
-                if (!villes.length) {
-                    selectVille.innerHTML = '<option value="">Aucune ville trouvée</option>';
-                    selectVille.disabled = true;
-                    return;
-                }
-
-                selectVille.innerHTML = '<option value="">🏙️ Choisir une ville…</option>' +
-                    villes.sort().map(v => `<option value="${v}">${v}</option>`).join('');
-                selectVille.disabled = false;
-
-                // Recalculer le tarif dès qu'une ville est choisie
-                recalculerFraisDepuisModal();
-
-            } catch(e) {
-                if (loading) loading.style.display = 'none';
-                selectVille.innerHTML = '<option value="">❌ Erreur — réessayer</option>';
-                selectVille.disabled = false;
-                showToast('⚠️ Impossible de charger les villes. Vérifiez votre connexion.');
-            }
-        }
-
-        // Recalcule le tarif La Poste depuis la modale, en tenant compte du pays de l'artiste
-        function recalculerFraisDepuisModal() {
-            const selectPays = document.getElementById('modal-poste-pays');
-            const selectVille = document.getElementById('modal-poste-ville');
-            if (!selectPays || !selectVille || !selectVille.value) return;
-
-            const paysDestination = selectPays.value;
-            const paysOrigine = getPaysOrigine();
-
-            // Zone = calculée depuis pays origine → pays destination
-            const zoneOrigine = detecterZoneDepuisPays(paysOrigine);
-            const zoneDestination = detecterZoneDepuisPays(paysDestination);
-
-            // La zone tarifaire est la plus éloignée (la plus chère) entre origine et destination
-            const ordreZones = ['ci','uemoa','afrique','europe','international'];
-            const idxOrig = ordreZones.indexOf(zoneOrigine);
-            const idxDest = ordreZones.indexOf(zoneDestination);
-            const zoneFinale = ordreZones[Math.max(idxOrig, idxDest)];
-
-            // Calculer le poids total du panier
-            const poids = cartItems.reduce((s, i) => s + ((i.weight_g || 500) * i.quantity), 0);
-            const { cout } = calculerFraisPoste(poids, null, zoneFinale);
-
-            // Mettre à jour l'affichage
-            const costInput = document.getElementById('selected-shipping-cost');
-            if (costInput) { costInput.value = cout; updateCartTotal(); }
-
-            const fromLabel = nomZonePostale(zoneOrigine);
-            const toLabel = nomZonePostale(zoneDestination);
-            showToast(`📦 Tarif : ${formatPrice(cout)} — ${fromLabel} → ${toLabel}`);
-        }
-
-        function nomZonePostale(zone) {
-            return {
-                domestique:    'Livraison nationale',
-                ci:            "Côte d'Ivoire",
-                uemoa:         'Zone UEMOA',
-                afrique:       'Afrique',
-                europe:        'Europe',
-                international: 'International'
-            }[zone] || zone || '?';
-        }
-        function updateCartTotal() {
-            const subtotal = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-            const costInput = document.getElementById('selected-shipping-cost');
-            const shipping = costInput ? parseInt(costInput.value) || 0 : 3000;
-            const total = subtotal + shipping;
-            const elS = document.getElementById('shippingCost');
-            const elT = document.getElementById('totalCost');
-            const btn = document.getElementById('checkout-btn');
-            if (elS) elS.textContent = shipping === 0 ? 'Gratuit' : formatPrice(shipping);
-            if (elT) elT.textContent = formatPrice(total);
-            if (btn) btn.textContent = `COMMANDER — ${formatPrice(total)}`;
-        }
-
         function changeQuantity(itemId, change) {
             const idx = cartItems.findIndex(i => String(i.id) === String(itemId));
             if (idx === -1) return;
@@ -5423,29 +4988,15 @@ function safeUrl(value) {
         async function validerPaiementStripe() {
             const btn = document.getElementById('checkout-btn');
             if (!btn) return;
-
-            if (cartItems.length === 0) {
+            const groupe = _panierCourant();
+            if (!groupe) {
                 showToast('⚠️ Votre panier est vide');
                 return;
             }
 
-            // Vérifier que l'adresse est renseignée
-            if (!clientAddress || !clientAddress.nom || !clientAddress.tel || !clientAddress.ville) {
-                showToast('📍 Veuillez renseigner votre adresse de livraison');
-                // Scroller vers la section adresse
-                const card = document.getElementById('address-card');
-                if (card) { card.classList.add('missing'); card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-                return;
-            }
-
-            btn.disabled = true;
-            btn.innerHTML = '🔒 Connexion sécurisée en cours...';
-
             const userId = currentUser?.id || currentUser?.googleId || currentUser?.email;
             if (!userId) {
                 showToast('🔒 Connectez-vous pour finaliser la commande');
-                btn.disabled = false;
-                btn.innerHTML = '🛒 Finaliser la commande';
                 setTimeout(() => {
                     const googleBtn = document.getElementById('googleLoginBtn');
                     if (googleBtn) googleBtn.click();
@@ -5453,115 +5004,110 @@ function safeUrl(value) {
                 return;
             }
 
+            // Coordonnées obligatoires (nom, téléphone, ville) : transmises à l'artiste
+            if (!clientAddress || !clientAddress.nom || !clientAddress.tel || !clientAddress.ville) {
+                showToast('📍 Renseignez vos coordonnées (nom, téléphone, ville)');
+                const card = document.getElementById('address-card');
+                if (card) { card.classList.add('missing'); card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                return;
+            }
+
+            const etat = _livEtat(groupe);
+            if (!etat.pret) {
+                if (etat.mode && etat.enCours) {
+                    showToast('⏳ Calcul des frais de livraison… réessayez dans un instant');
+                    return;
+                }
+                showToast('🚚 ' + (etat.alerte || 'Choisissez un mode de livraison'));
+                ouvrirModeLivraison();
+                return;
+            }
+
+            const texteBouton = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '🔒 Connexion sécurisée en cours...';
+            const c = etat.choix;
+            let redirige = false;
             try {
-                // Préparer le fallback panier (au cas où la BDD serait désynchronisée)
-                const cartFallback = cartItems.map(item => ({
-                    id:       item.id       || item.artwork_id,
-                    quantity: item.quantity || 1
-                }));
-
-                // Récupérer le mode et coût de livraison sélectionnés
-                const shippingMode = document.getElementById('selected-shipping-mode')?.value || 'poste';
-                const shippingCost = parseInt(document.getElementById('selected-shipping-cost')?.value || '3000');
-                const shippingNames = {
-                    'poste':       'La Poste — Livraison à domicile',
-                    'transport':   'Transport en commun — ' + (transportCompagnie || 'compagnie'),
-                    'mainpropre':  'Main propre — ' + (mainPropreLieu || 'lieu à confirmer')
-                };
-                const shippingLabel = shippingNames[shippingMode] || 'Frais de livraison';
-
                 const response = await fetch('/api_stripe_checkout.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         user_id:       userId,
-                        cart_items:    cartFallback,
-                        shipping_cost: shippingCost,
-                        shipping_mode: shippingMode,
-                        shipping_label: shippingLabel,
-                        // ✅ FIX : adresse de livraison transmise au serveur → metadata Stripe → webhook → artiste
-                        shipping_address: clientAddress
-                            ? [clientAddress.nom, clientAddress.tel, clientAddress.quartier, clientAddress.ville, clientAddress.pays].filter(Boolean).join(', ')
-                            : ''
+                        // Ce panier seulement (les œuvres d'un artiste)
+                        cart_items:    groupe.items.map(i => ({ id: i.id || i.artwork_id, quantity: i.quantity || 1 })),
+                        artist_key:    groupe.cle.indexOf('nom:') === 0 ? '' : groupe.cle,
+                        shipping_mode: etat.mode,
+                        adresse:       clientAddress,
+                        livraison: {
+                            compagnie: c.compagnie || '', compagnie_autre: c.compagnie_autre || '', gare: c.gare || '',
+                            gps: c.gps || '', rdv_lieu: c.rdv_lieu || '', rdv_date: c.rdv_date || '', rdv_gps: c.rdv_gps || ''
+                        }
                     })
                 });
-
-                // 🔍 DEBUG — lit la réponse brute pour voir l'erreur PHP exacte
-                const texteBrut = await response.text();
-                console.log('🔍 RÉPONSE BRUTE DU SERVEUR PHP :', texteBrut);
-
                 let data;
                 try {
-                    data = JSON.parse(texteBrut);
+                    data = await response.json();
                 } catch (parseError) {
-                    console.error('❌ Le PHP a renvoyé du texte au lieu de JSON :', texteBrut);
-                    alert('❌ Erreur PHP — ouvre la console (F12) et copie la ligne "RÉPONSE BRUTE" pour diagnostiquer.');
-                    btn.disabled = false;
-                    btn.innerHTML = '🛒 Finaliser la commande';
+                    throw new Error('Réponse illisible du serveur. Réessayez dans un instant.');
+                }
+
+                if (!data.success || !data.url) {
+                    showToast('❌ ' + (data.message || 'Paiement impossible pour le moment'));
+                    // Les tarifs ont peut-être changé (poids, ville…) : on les recalcule
+                    delete window._livDevis[groupe.cle];
+                    renderCart();
                     return;
                 }
 
-                if (data.success && data.url) {
-                    // Sauvegarder la commande AVANT la redirection (Stripe peut échouer)
-                    const shippingCostVal = parseInt(document.getElementById('selected-shipping-cost')?.value || '3000');
-                    const subtotal = cartItems.reduce((s, i) => s + (i.price || 0) * (i.quantity || 1), 0);
-                    // ⚠️ Pas de TVA — Stripe ne la facture pas, total = ce qui est réellement débité
-                    const tax = 0;
-                    const total = subtotal + shippingCostVal;
-
-                    const pendingOrder = {
-                        stripe_session_id: data.session_id || null,
-                        user_id:    userId,
-                        user_name:  currentUser?.name || '',
-                        user_email: currentUser?.email || '',
-                        items: cartItems.map(i => ({
-                            id: i.id || i.artwork_id,
-                            artwork_id: i.id || i.artwork_id,
-                            title: i.title,
-                            artist: i.artist || i.artist_name,
-                            artist_name: i.artist_name || i.artist,
-                            // ⭐ FIX : artist_id peut être snake_case OU camelCase selon la source
-                            artist_id: i.artist_id || i.artistId || '',
-                            price: i.price,
-                            quantity: i.quantity || 1,
-                            image: i.image_url || i.image || '',
-                            image_url: i.image_url || i.image || ''
-                        })),
-                        subtotal,
-                        tax,
-                        shippingCost: shippingCostVal,
-                        shippingMode,
-                        shippingName: shippingLabel,
-                        shippingAddress: clientAddress ? `${clientAddress.nom}, ${clientAddress.tel}, ${clientAddress.ville}${clientAddress.quartier ? ', ' + clientAddress.quartier : ''}` : '',
-                        paymentMethod: 'Stripe',
-                        total,
-                        status: 'En préparation',
-                        escrow_status: 'payée_en_attente',
-                        date: new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }),
-                        id: Date.now(),
-                        savedAt: Date.now()
-                    };
-                    safeStorage.set('arkyl_pending_order', pendingOrder);
-                    console.log('💾 pendingOrder sauvegardé — items:', pendingOrder.items.map(i => ({
+                const payes = (data.artwork_ids || groupe.items.map(i => i.id || i.artwork_id)).map(String);
+                const lignes = groupe.items.filter(i => payes.includes(String(i.id || i.artwork_id)));
+                const subtotal = parseInt(data.subtotal, 10) || lignes.reduce((s, i) => s + (i.price || 0) * (i.quantity || 1), 0);
+                const shippingCost = parseInt(data.shipping_cost, 10) || 0;
+                // Commande gardée AVANT la redirection : affichée au retour de Stripe
+                safeStorage.set('arkyl_pending_order', {
+                    stripe_session_id: data.session_id || null,
+                    order_number: data.order_id || null,
+                    user_id:    userId,
+                    user_name:  currentUser?.name || '',
+                    user_email: currentUser?.email || '',
+                    panier_cle: groupe.cle,
+                    artwork_ids: payes,
+                    items: lignes.map(i => ({
+                        id: i.id || i.artwork_id,
+                        artwork_id: i.id || i.artwork_id,
                         title: i.title,
-                        artwork_id: i.artwork_id,
-                        artist_id: i.artist_id,
-                        source_artist_id: cartItems.find(c => String(c.id) === String(i.id))?.artist_id
-                    })));
-                    console.log('🔍 cartItems complets au moment de la commande:', cartItems.map(c => ({
-                        id: c.id, title: c.title, artist_id: c.artist_id, artistId: c.artistId
-                    })));
-                    window.location.href = data.url;
-                } else {
-                    alert('❌ ' + (data.message || 'Erreur inconnue du serveur'));
-                    btn.disabled = false;
-                    btn.innerHTML = '🛒 Finaliser la commande';
-                }
+                        artist: i.artist || i.artist_name,
+                        artist_name: i.artist_name || i.artist,
+                        artist_id: i.artist_id || i.artistId || '',
+                        price: i.price,
+                        quantity: i.quantity || 1,
+                        image: i.image_url || i.image || '',
+                        image_url: i.image_url || i.image || ''
+                    })),
+                    subtotal,
+                    tax: 0,
+                    shippingCost,
+                    shippingMode: etat.mode,
+                    shippingName: data.shipping_label || LIV_MODES[etat.mode].nom,
+                    shippingAddress: [clientAddress.nom, clientAddress.tel, clientAddress.quartier, clientAddress.ville, clientAddress.pays].filter(Boolean).join(', '),
+                    paymentMethod: 'Stripe',
+                    total: subtotal + shippingCost,
+                    status: etat.mode === 'mainpropre' ? 'Rendez-vous proposé' : 'En préparation',
+                    escrow_status: 'payée_en_attente',
+                    date: new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' }),
+                    id: Date.now(),
+                    savedAt: Date.now()
+                });
+                redirige = true;
+                window.location.href = data.url;
             } catch (error) {
-                console.error('❌ Erreur réseau / fetch :', error);
-                alert('❌ Impossible de joindre le serveur. Vérifie ta connexion ou que le fichier PHP est bien déployé.');
-                btn.disabled = false;
-                btn.innerHTML = '🛒 Finaliser la commande';
+                console.error('❌ Paiement :', error);
+                showToast('❌ ' + (error.message && error.message.indexOf('Réponse') === 0 ? error.message : 'Impossible de joindre le serveur. Vérifiez votre connexion.'));
+            } finally {
+                // Bouton réactivé si on n'est pas parti vers Stripe
+                const b = document.getElementById('checkout-btn');
+                if (!redirige && b && b.disabled) { b.disabled = false; b.innerHTML = texteBouton; }
             }
         }
         // ==================== NETTOYAGE CACHE APP ====================
@@ -5596,7 +5142,26 @@ function safeUrl(value) {
         // ==================== ORDERS PAGE ====================
 
         // ===== RETOUR STRIPE : traiter commande en attente =====
+        /** Écran d'attente pendant la confirmation du paiement (retour de Stripe). */
+        function _showStripeLoadingOverlay() {
+            if (document.getElementById('stripeRetourAttente')) return;
+            const el = document.createElement('div');
+            el.id = 'stripeRetourAttente';
+            el.setAttribute('role', 'status');
+            el.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(10,8,6,0.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;font-size:16px;font-weight:700;text-align:center;padding:24px;';
+            el.innerHTML = '<div style="font-size:42px;">💳</div><div>Confirmation de votre paiement…</div><div style="font-size:13px;font-weight:400;opacity:0.7;">Ne fermez pas la page.</div>';
+            document.body.appendChild(el);
+            setTimeout(_hideStripeLoadingOverlay, 15000);   // jamais bloquant
+        }
+        function _hideStripeLoadingOverlay() {
+            document.getElementById('stripeRetourAttente')?.remove();
+        }
+
         async function processStripeReturn(sessionId, arkylOrderId) {
+            // Une seule fois par retour de paiement (appelé au chargement et, avant, depuis init())
+            const _cleRetour = String(sessionId || arkylOrderId || '');
+            if (window._stripeRetourTraite === _cleRetour) return;
+            window._stripeRetourTraite = _cleRetour;
             console.log('🔄 processStripeReturn appelé — session:', sessionId, 'order:', arkylOrderId);
 
             // ✅ FIX : si currentUser est encore null (session Google pas encore restaurée),
@@ -5657,8 +5222,8 @@ function safeUrl(value) {
                 let serverItems = [];
                 let serverOrder = null;
                 try {
-                    // Essai 1 : chercher par order_number ou session_id via la liste admin restreinte
-                    const params = new URLSearchParams({ action: 'list', admin: '1', t: Date.now() });
+                    // Commandes du compte connecté (le serveur n'accepte que les siennes)
+                    const params = new URLSearchParams({ action: 'list', user_id: userId, t: Date.now() });
                     const resp = await fetch(`${ORDERS_API}?${params.toString()}`);
                     const data = await resp.json();
                     if (data.success && data.orders?.length > 0) {
@@ -5686,11 +5251,12 @@ function safeUrl(value) {
                     user_id:    userId,
                     user_name:  currentUser?.name  || localStorage.getItem('user_name')  || serverOrder?.user_name  || '',
                     user_email: currentUser?.email || localStorage.getItem('user_email') || serverOrder?.user_email || '',
-                    items: serverItems.length > 0 ? serverItems : (cartItems.length > 0 ? cartItems.map(i => ({...i, artwork_id: i.id})) : []),
-                    subtotal: serverOrder?.subtotal || cartItems.reduce((s,i) => s+(i.price||0)*(i.quantity||1), 0),
+                    // Seulement les œuvres de CETTE commande (les autres paniers restent au panier)
+                    items: serverItems,
+                    subtotal: serverOrder?.subtotal || 0,
                     tax: serverOrder?.tax || 0,
                     shippingCost: serverOrder?.shipping_cost || 0,
-                    total: serverOrder?.total || cartItems.reduce((s,i) => s+(i.price||0)*(i.quantity||1), 0),
+                    total: serverOrder?.total || 0,
                     shippingName: serverOrder?.shipping_name || 'À confirmer',
                     paymentMethod: 'Stripe',
                     status: serverOrder?.status || 'En préparation',
@@ -5698,8 +5264,12 @@ function safeUrl(value) {
                     date: new Date().toLocaleDateString('fr-FR', {day:'2-digit',month:'long',year:'numeric'}),
                 };
 
-                // ✅ Vider le panier local
-                cartItems = []; safeStorage.set('arkyl_cart', []); updateBadges();
+                // ✅ Retirer du panier les œuvres payées (les paniers des autres artistes restent)
+                if (serverItems.length) {
+                    _retirerDuPanierLocal(serverItems.map(i => i.artwork_id || i.id));
+                } else if (userId && typeof chargerPanierUtilisateur === 'function') {
+                    setTimeout(() => chargerPanierUtilisateur(userId), 1500);   // le serveur a déjà retiré les œuvres payées
+                }
 
                 // ✅ Invalider le cache galerie pour forcer le rechargement depuis le serveur
                 try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
@@ -5769,10 +5339,9 @@ function safeUrl(value) {
                 safeStorage.set('arkyl_orders', orderHistory);
                 console.log('💾 Commande ajoutée à l\'historique local');
 
-                // Vider le panier
-                cartItems = [];
-                safeStorage.set('arkyl_cart', []);
-                updateBadges();
+                // Retirer du panier les œuvres payées (les paniers des autres artistes restent)
+                _retirerDuPanierLocal(order.artwork_ids || (order.items || []).map(i => i.artwork_id || i.id));
+                if (order.panier_cle && window._livChoix) { delete window._livChoix[order.panier_cle]; _livSauver(); }
 
                 // ✅ FIX : invalider le cache galerie pour forcer rechargement depuis le serveur
                 try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
@@ -5819,6 +5388,13 @@ function safeUrl(value) {
             const total = order.total || 0;
             const itemsCount = (order.items || []).reduce((s, i) => s + (i.quantity || 1), 0);
 
+            const etapeSuivante = ({
+                yango: '🛵 La course Yango se paie directement au livreur, à l\'arrivée de l\'œuvre.',
+                mainpropre: '🤝 L\'artiste va accepter ou refuser votre rendez-vous : suivez sa réponse dans « Mes commandes ».',
+                transport: '🚌 L\'artiste dépose le colis à la compagnie et vous envoie la photo du reçu.',
+                poste: '📮 L\'artiste dépose le colis à La Poste et vous envoie le numéro de suivi.'
+            })[order.shippingMode || order.shipping_mode] || '';
+
             const modal = document.createElement('div');
             modal.id = 'orderSuccessModal';
             modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
@@ -5833,12 +5409,17 @@ function safeUrl(value) {
                         <div style="font-weight:700;margin-bottom:8px;color:#a5d6a7;">🔒 Fonds sécurisés</div>
                         <div style="opacity:0.8;line-height:1.6;">Votre paiement est bloqué sur le compte ARKYL. Il sera libéré à l'artiste uniquement après que vous ayez confirmé la réception de votre œuvre.</div>
                     </div>
+                    ${etapeSuivante ? `<p style="font-size:13.5px;line-height:1.55;opacity:0.85;margin:-10px 0 20px;text-align:left;">${etapeSuivante}</p>` : ''}
 
                     <div style="display:flex;flex-direction:column;gap:12px;">
                         <button onclick="document.getElementById('orderSuccessModal').remove(); navigateTo('orders');"
                             style="padding:14px;border:none;border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;background:linear-gradient(135deg,var(--terre-cuite),var(--terre-sombre));color:white;">
                             📦 Suivre ma commande
                         </button>
+                        ${cartItems.length ? `<button onclick="document.getElementById('orderSuccessModal').remove(); navigateTo('cart');"
+                            style="padding:14px;border:1px solid rgba(212,175,55,0.5);border-radius:12px;font-size:15px;font-weight:700;cursor:pointer;background:rgba(212,175,55,0.12);color:#ffe082;">
+                            🛒 Commander mon autre panier (${cartItems.length} œuvre${cartItems.length > 1 ? 's' : ''})
+                        </button>` : ''}
                         <button onclick="document.getElementById('orderSuccessModal').remove(); navigateTo('home');"
                             style="padding:14px;border:none;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;background:rgba(255,255,255,0.08);color:white;">
                             Retour à la galerie
@@ -6004,12 +5585,19 @@ function safeUrl(value) {
             return false;
         }
 
+        /** Libellé de l'étape « envoi » selon le mode de livraison. */
+        function _livEtapeEnvoi(order) {
+            return { poste: ['📮', 'Déposée à La Poste'], transport: ['🚌', 'Déposée en gare'],
+                     yango: ['🛵', 'Remise au livreur'], mainpropre: ['🤝', 'Rendez-vous fixé'] }[_livModeDeCommande(order)] || ['🚚', 'Expédiée'];
+        }
+
         function buildOrderTimeline(order) {
             const es = order.escrow_status || 'payée_en_attente';
             const esNorm = es;
+            const envoi = _livEtapeEnvoi(order);
             const steps = [
                 { key: 'payée_en_attente', icon: '💳', label: 'Commande validée' },
-                { key: 'expédiée',         icon: '🚚', label: 'Expédiée' },
+                { key: 'expédiée',         icon: envoi[0], label: envoi[1] },
                 { key: 'livrée_confirmée', icon: '📬', label: 'Réception confirmée' },
                 { key: 'fonds_libérés',    icon: '✅', label: 'Transaction complète' },
             ];
@@ -6223,8 +5811,8 @@ function safeUrl(value) {
                 showToast('🚚 Commande marquée expédiée !');
             }
 
-            // Auto-libération après 21 jours (simulé ici via flag)
-            order.escrow_auto_release_date = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString();
+            // Auto-libération après 5 jours (simulé ici via flag)
+            order.escrow_auto_release_date = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
             safeStorage.set('arkyl_orders', orders);
 
             // Envoyer notification à l'acheteur
@@ -6290,6 +5878,231 @@ function safeUrl(value) {
             `;
         }
 
+        // ==================== LIVRAISON DANS LES COMMANDES ====================
+        // Mode choisi au panier → ce que voient le client, l'artiste et l'admin :
+        //   📮 La Poste / 🚌 Transport : l'artiste envoie la photo du reçu de dépôt (obligatoire)
+        //   🛵 Yango : l'artiste indique « remis au livreur » ; le client paie la course à l'arrivée
+        //   🤝 Main propre : le client propose lieu + heure, l'artiste accepte ou refuse ;
+        //      accepté → l'artiste reçoit un code à 6 chiffres, que le client tape à la remise.
+        function _livModeDeCommande(order) {
+            const m = String(order.shipping_mode || order.shippingMode || '').toLowerCase();
+            if (LIV_MODES[m]) return m;
+            const n = String(order.shipping_name || order.shippingName || '').toLowerCase();
+            if (n.includes('main')) return 'mainpropre';
+            if (n.includes('transport')) return 'transport';
+            if (n.includes('yango')) return 'yango';
+            return 'poste';
+        }
+        function _livDetails(order) {
+            const d = order.shipping_details;
+            if (d && typeof d === 'object') return d;
+            try { return d ? JSON.parse(d) : {}; } catch (e) { return {}; }
+        }
+        function _livLienCarte(gps) {
+            return /^-?\d{1,2}(\.\d+)?,-?\d{1,3}(\.\d+)?$/.test(String(gps || '')) ? 'https://maps.google.com/?q=' + encodeURIComponent(gps) : '';
+        }
+        function _livHeure(iso) {
+            const d = new Date(iso);
+            return isNaN(d) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+        }
+
+        /** Photo du reçu de dépôt (image ou PDF enregistré avec la commande). */
+        function _livRecuHtml(order) {
+            const url = order.shipping_proof_url;
+            if (!url) return '';
+            const sur = safeUrl(url);
+            if (/^data:application\/pdf/i.test(sur)) {
+                return `<a class="liv-recu-pdf" href="${escapeHtml(sur)}" download="recu-${escapeHtml(order.order_number || 'depot')}.pdf">📄 Télécharger le reçu de dépôt (PDF)</a>`;
+            }
+            return `<button type="button" class="liv-recu" onclick="_livVoirRecu(this)" aria-label="Agrandir le reçu de dépôt">
+                        <img src="${escapeHtml(sur)}" alt="Reçu de dépôt du colis" loading="lazy">
+                        <span>🧾 Reçu de dépôt — toucher pour agrandir</span>
+                    </button>`;
+        }
+        function _livVoirRecu(btn) {
+            const src = btn.querySelector('img')?.src;
+            if (!src) return;
+            const fond = document.createElement('div');
+            fond.className = 'liv-fond liv-recu-plein';
+            fond.innerHTML = `<img src="${escapeHtml(src)}" alt="Reçu de dépôt du colis"><button class="liv-fermer" aria-label="Fermer">×</button>`;
+            fond.onclick = () => fond.remove();
+            document.body.appendChild(fond);
+        }
+
+        /** Résumé du mode de livraison (client, artiste, admin). */
+        function _livResumeCommande(order, role) {
+            const mode = _livModeDeCommande(order);
+            const d = _livDetails(order);
+            const c = d.client || {};
+            const m = LIV_MODES[mode];
+            const lignes = [];
+            if (mode === 'transport') {
+                lignes.push('Compagnie : <strong>' + escapeHtml(d.compagnie || order.carrier || '—') + '</strong>');
+                lignes.push('Retrait du colis : <strong>' + escapeHtml(d.gare || '—') + '</strong>');
+            } else if (mode === 'poste' && d.poids_g) {
+                lignes.push('Colis de ' + (d.poids_g / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' kg');
+            } else if (mode === 'yango') {
+                lignes.push(role === 'client' ? 'Vous payez la course au livreur Yango à l\'arrivée.' : 'Le client paie la course au livreur à l\'arrivée.');
+                const lien = _livLienCarte(d.gps);
+                if (lien) lignes.push(`<a href="${lien}" target="_blank" rel="noopener">📍 Position du client sur la carte</a>`);
+            }
+            if (role !== 'client' && (c.nom || c.tel)) {
+                const tel = String(c.tel || '').replace(/[^\d+]/g, '');
+                lignes.push('Client : <strong>' + escapeHtml(c.nom || '') + '</strong>'
+                    + (c.tel ? ` · <a href="tel:${escapeHtml(tel)}">📞 ${escapeHtml(c.tel)}</a>` : ''));
+                const adr = [c.quartier, c.ville, c.pays].filter(Boolean).join(', ');
+                if (adr) lignes.push('📍 ' + escapeHtml(adr) + (c.detail ? ' — ' + escapeHtml(c.detail) : ''));
+            }
+            return `
+                <div class="liv-cmd-mode">
+                    <div class="liv-cmd-titre">${m.icone} ${m.nom}</div>
+                    ${lignes.map(l => `<div class="liv-cmd-ligne">${l}</div>`).join('')}
+                </div>`;
+        }
+
+        /** Mini-discussion « main propre » : propositions du client, réponses de l'artiste. */
+        function _livRdvHtml(order, role) {
+            if (_livModeDeCommande(order) !== 'mainpropre') return '';
+            const oid = order.server_id || order.id;
+            const es = order.escrow_status || 'payée_en_attente';
+            const rdvs = Array.isArray(order.rendez_vous) ? order.rendez_vous : [];
+            const dernier = rdvs[rdvs.length - 1];
+            const bulles = rdvs.map(r => {
+                const lien = _livLienCarte(r.gps);
+                const proposition = `
+                    <div class="liv-bulle client">
+                        <div class="liv-bulle-qui">${role === 'client' ? 'Vous' : 'Le client'} · ${escapeHtml(_livHeure(r.created_at))}</div>
+                        📍 <strong>${escapeHtml(r.lieu)}</strong><br>🗓️ ${escapeHtml(_livDateLisible(r.rdv_at))}
+                        ${lien ? `<br><a href="${lien}" target="_blank" rel="noopener">Voir sur la carte</a>` : ''}
+                    </div>`;
+                const etiquette = { 'accepté': '✅ Rendez-vous accepté', 'refusé': '❌ Pas possible', 'remplacé': '↩️ Remplacé par une nouvelle proposition' }[r.statut];
+                const reponse = etiquette ? `
+                    <div class="liv-bulle artiste ${r.statut === 'refusé' ? 'non' : r.statut === 'accepté' ? 'oui' : ''}">
+                        <div class="liv-bulle-qui">${r.statut === 'remplacé' ? '' : (role === 'artist' ? 'Vous' : 'L\'artiste') + ' · ' + escapeHtml(_livHeure(r.answered_at))}</div>
+                        ${etiquette}${r.message ? '<br>« ' + escapeHtml(r.message) + ' »' : ''}
+                    </div>` : (r.statut === 'proposé' ? `<div class="liv-bulle-attente">⏳ En attente de la réponse de ${role === 'artist' ? 'votre part' : 'l\'artiste'}</div>` : '');
+                return proposition + reponse;
+            }).join('') || '<div class="liv-bulle-attente">Aucun rendez-vous proposé pour l\'instant.</div>';
+
+            let actions = '';
+            const ouvert = ['payée_en_attente', 'expédiée'].includes(es);
+            if (role === 'artist' && es === 'payée_en_attente' && dernier && dernier.statut === 'proposé') {
+                actions = `
+                    <input id="rdv-msg-${oid}" class="liv-input" maxlength="300" placeholder="Message au client (facultatif) : ex. « Je serai en chemise bleue »">
+                    <div class="liv-rdv-boutons">
+                        <button class="liv-btn oui" onclick="repondreRdv('${oid}', ${parseInt(dernier.id, 10)}, true)">✅ Accepter</button>
+                        <button class="liv-btn non" onclick="repondreRdv('${oid}', ${parseInt(dernier.id, 10)}, false)">❌ Pas possible</button>
+                    </div>
+                    <p class="liv-petit">En acceptant, vous recevez un code à 6 chiffres. Donnez-le au client seulement quand il a l'œuvre en main.</p>`;
+            } else if (role === 'client' && ouvert) {
+                const attente = dernier && dernier.statut === 'proposé';
+                const accepte = es === 'expédiée';
+                actions = `
+                    <details class="liv-rdv-nouveau" ${(!dernier || dernier.statut === 'refusé') ? 'open' : ''}>
+                        <summary>${accepte ? '📅 Changer de rendez-vous' : attente ? '✏️ Modifier ma proposition' : '📅 Proposer un autre rendez-vous'}</summary>
+                        <input id="rdv-lieu-${oid}" class="liv-input" maxlength="200" placeholder="Lieu (lieu public de préférence)" value="${escapeHtml(dernier?.lieu || '')}">
+                        <input id="rdv-date-${oid}" class="liv-input" type="datetime-local" min="${_livMinDate()}">
+                        <button type="button" class="liv-gps-btn" onclick="_rdvPosition('${oid}', this)">📍 Ajouter ma position (facultatif)</button>
+                        ${accepte ? '<p class="liv-petit">⚠️ Le rendez-vous accepté et son code seront annulés : l\'artiste devra accepter la nouvelle proposition.</p>' : ''}
+                        <button class="liv-btn oui" onclick="proposerRdv('${oid}')">📨 Envoyer la proposition</button>
+                    </details>`;
+            }
+            return `
+                <div class="liv-rdv">
+                    <div class="liv-cmd-titre">🤝 Rendez-vous de remise</div>
+                    <div class="liv-fil">${bulles}</div>
+                    ${actions}
+                </div>`;
+        }
+
+        /** Code de remise : l'artiste le voit, le client le tape. */
+        function _livCodeHtml(order, role) {
+            if (_livModeDeCommande(order) !== 'mainpropre' || (order.escrow_status || '') !== 'expédiée') return '';
+            const oid = order.server_id || order.id;
+            const rdv = (order.rendez_vous || []).filter(r => r.statut === 'accepté').pop();
+            if (role === 'artist') {
+                const code = String(order.handover_code || '');
+                return `
+                    <div class="liv-code-artiste">
+                        <div class="liv-cmd-titre">🔑 Code de remise</div>
+                        <div class="liv-code">${code ? escapeHtml(code.slice(0, 3) + ' ' + code.slice(3)) : '—'}</div>
+                        <p class="liv-petit">${rdv ? 'Rendez-vous : ' + escapeHtml(rdv.lieu) + ', ' + escapeHtml(_livDateLisible(rdv.rdv_at)) + '. ' : ''}Donnez ce code au client <strong>au moment où il a l'œuvre en main</strong>. Il le tape dans son application pour confirmer la réception.</p>
+                    </div>`;
+            }
+            if (role === 'client') {
+                return `
+                    <div class="liv-code-client">
+                        <div class="liv-cmd-titre">🔑 Confirmer la remise</div>
+                        <p class="liv-petit">${rdv ? 'Rendez-vous : <strong>' + escapeHtml(rdv.lieu) + '</strong>, ' + escapeHtml(_livDateLisible(rdv.rdv_at)) + '. ' : ''}Quand vous avez l'œuvre en main, tapez le code à 6 chiffres que l'artiste vous donne.</p>
+                        <input id="code-remise-${oid}" class="liv-input liv-code-saisie" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="••• •••">
+                        <button class="liv-btn oui" onclick="confirmerRemiseCode('${oid}')">✅ J'ai reçu l'œuvre</button>
+                    </div>`;
+            }
+            return '';
+        }
+
+        // ── Actions ─────────────────────────────────────────────────────
+        if (typeof window._rdvGps === 'undefined') window._rdvGps = {};
+        function _rdvPosition(oid, btn) {
+            if (!navigator.geolocation) { showToast('📍 Position indisponible sur cet appareil'); return; }
+            navigator.geolocation.getCurrentPosition(pos => {
+                window._rdvGps[oid] = pos.coords.latitude.toFixed(5) + ',' + pos.coords.longitude.toFixed(5);
+                if (btn) btn.textContent = '📍 Position ajoutée ✓';
+            }, () => showToast('📍 Position refusée ou introuvable (facultatif)'), { enableHighAccuracy: true, timeout: 10000 });
+        }
+
+        async function _actionCommande(corps) {
+            try {
+                const r = await fetch(ORDERS_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+                const d = await r.json();
+                if (!d.success) showToast('❌ ' + (d.error || d.message || 'Action impossible'));
+                return d;
+            } catch (e) {
+                showToast('❌ Connexion impossible. Réessayez.');
+                return { success: false };
+            }
+        }
+
+        async function proposerRdv(oid) {
+            const lieu = document.getElementById('rdv-lieu-' + oid)?.value.trim() || '';
+            const local = document.getElementById('rdv-date-' + oid)?.value || '';
+            if (lieu.length < 3) { showToast('📍 Indiquez le lieu du rendez-vous'); return; }
+            if (!local) { showToast('🗓️ Indiquez le jour et l\'heure'); return; }
+            const date = new Date(local);
+            if (isNaN(date) || date.getTime() < Date.now() + 15 * 60000) { showToast('🗓️ Le rendez-vous doit être dans le futur'); return; }
+            const d = await _actionCommande({ action: 'proposer_rdv', order_id: oid, lieu, date: date.toISOString(), gps: window._rdvGps[oid] || '' });
+            if (d.success) {
+                showToast('📨 Proposition envoyée à l\'artiste');
+                await renderOrders();
+            }
+        }
+
+        async function repondreRdv(oid, rdvId, accepter) {
+            const message = document.getElementById('rdv-msg-' + oid)?.value.trim() || '';
+            if (!accepter && !confirm('Refuser ce rendez-vous ? Le client pourra en proposer un autre.')) return;
+            const d = await _actionCommande({ action: 'repondre_rdv', order_id: oid, rdv_id: rdvId, accepter, message });
+            if (d.success) {
+                showToast(accepter ? '✅ Rendez-vous accepté — votre code de remise est affiché' : '📨 Réponse envoyée au client');
+                await renderArtistOrders();
+            }
+        }
+
+        async function confirmerRemiseCode(oid) {
+            const champ = document.getElementById('code-remise-' + oid);
+            const code = (champ?.value || '').replace(/\D/g, '');
+            if (code.length !== 6) { showToast('🔑 Le code contient 6 chiffres'); champ?.focus(); return; }
+            const d = await _actionCommande({ action: 'confirm_reception', order_id: oid, code });
+            if (d.success) {
+                showToast('🎉 Remise confirmée ! L\'artiste va recevoir son paiement.');
+                const ordre = orderHistory.find(o => String(o.server_id || o.id) === String(oid));
+                if (ordre) marquerOeuvresVendues(ordre.items || []);
+                await renderOrders();
+            } else if (champ) {
+                champ.value = '';
+                champ.focus();
+            }
+        }
+
         function renderArtistOrderCard(order, artistId) {
             const orderId = order.id || order.server_id;
             const es = order.escrow_status || 'payée_en_attente';
@@ -6303,9 +6116,10 @@ function safeUrl(value) {
 
             // ── Étapes visuelles ──────────────────────────────────────────
             const esNorm = es;
+            const envoi = _livEtapeEnvoi(order);
             const escrowSteps = [
                 { key: 'payée_en_attente', icon: '💳', label: 'Payée'        },
-                { key: 'expédiée',         icon: '🚚', label: 'Expédiée'     },
+                { key: 'expédiée',         icon: envoi[0], label: envoi[1]   },
                 { key: 'livrée_confirmée', icon: '📬', label: 'Reçue'        },
                 { key: 'fonds_libérés',    icon: '✅', label: 'Fonds versés' },
             ];
@@ -6337,43 +6151,49 @@ function safeUrl(value) {
                             ⚠️ Un problème ? Annuler la commande
                         </button>`;
 
-            if (es === 'payée_en_attente') {
-                const isPoste = (order.shipping_mode || order.shippingMode || '').toLowerCase() === 'poste';
+            const modeLiv = _livModeDeCommande(order);
+            if (es === 'payée_en_attente' && modeLiv === 'mainpropre') {
+                // Main propre : pas d'expédition, l'artiste répond au rendez-vous proposé par le client
+                actionBtn = `<div style="margin-top:16px;">${_livRdvHtml(order, 'artist')}${cancelBtn(false)}</div>`;
+            } else if (es === 'payée_en_attente') {
+                const d = _livDetails(order);
+                const consignes = {
+                    poste: '📮 Déposez le colis à La Poste, puis indiquez le numéro de suivi et prenez en photo le reçu de dépôt.',
+                    transport: `🚌 Déposez le colis chez <strong>${escapeHtml(d.compagnie || 'la compagnie')}</strong> à destination de <strong>${escapeHtml(d.gare || 'la gare du client')}</strong>, puis prenez en photo le reçu de dépôt.`,
+                    yango: '🛵 Commandez une course Yango vers l\'adresse du client (le client paie le livreur à l\'arrivée), puis confirmez la remise au livreur.',
+                }[modeLiv];
+                const recuObligatoire = modeLiv === 'poste' || modeLiv === 'transport';
                 actionBtn = `
                     <div style="margin-top:16px;display:flex;flex-direction:column;gap:10px;">
-
-                        <!-- Confirmer expédition -->
                         <div style="background:rgba(33,150,243,0.08);border:1px solid rgba(33,150,243,0.3);border-radius:14px;padding:16px;">
-                            <div style="font-weight:700;font-size:14px;margin-bottom:12px;color:#90caf9;">📦 Confirmer l'expédition</div>
+                            <div style="font-weight:700;font-size:14px;margin-bottom:8px;color:#90caf9;">${modeLiv === 'yango' ? '🛵 Remise au livreur Yango' : '📦 Dépôt du colis'}</div>
+                            <p style="font-size:12.5px;line-height:1.55;opacity:0.85;margin:0 0 12px;">${consignes}</p>
 
-                            ${isPoste ? `
+                            ${modeLiv !== 'yango' ? `
                             <div style="margin-bottom:10px;">
-                                <label style="font-size:12px;color:#fbbf24;font-weight:600;display:block;margin-bottom:5px;">
-                                    📮 N° de suivi La Poste <span style="color:#ef4444;">*</span>
+                                <label for="art-tracking-${orderId}" style="font-size:12px;color:#fbbf24;font-weight:600;display:block;margin-bottom:5px;">
+                                    ${modeLiv === 'poste' ? '📮 N° de suivi La Poste <span style="color:#ef4444;">*</span>' : '🧾 N° du reçu (facultatif)'}
                                 </label>
-                                <input id="art-tracking-${orderId}" type="text" placeholder="Ex : 0507780s, CP123456CI…" required
-                                    style="width:100%;padding:10px 12px;background:rgba(251,191,36,0.07);border:1.5px solid rgba(251,191,36,0.4);border-radius:8px;color:white;font-size:13px;box-sizing:border-box;"
-                                    oninput="this.style.borderColor=this.value.trim()?'rgba(34,197,94,0.5)':'rgba(251,191,36,0.4)'">
-                                <p style="font-size:11px;color:#fbbf24;margin:4px 0 0;opacity:0.85;">Obligatoire pour La Poste — permet au client de suivre son colis</p>
+                                <input id="art-tracking-${orderId}" type="text" maxlength="60" placeholder="${modeLiv === 'poste' ? 'Ex : CP123456CI' : 'Ex : 004512'}"
+                                    style="width:100%;padding:10px 12px;background:rgba(251,191,36,0.07);border:1.5px solid rgba(251,191,36,0.4);border-radius:8px;color:white;font-size:13px;box-sizing:border-box;">
                             </div>` : ''}
 
-                            <input id="art-note-${orderId}" type="text" placeholder="Note pour l'acheteur (ex: Déposé à La Poste ce matin)"
+                            <input id="art-note-${orderId}" type="text" maxlength="300" placeholder="${modeLiv === 'yango' ? 'Note pour le client (ex : livreur Konan, 07 00 00 00 00)' : 'Note pour le client (facultatif)'}"
                                 style="width:100%;padding:10px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);border-radius:8px;color:white;font-size:13px;margin-bottom:10px;box-sizing:border-box;">
 
                             <div class="proof-upload-zone" onclick="document.getElementById('art-proof-${orderId}').click()" id="art-proof-zone-${orderId}"
-                                style="margin-bottom:12px;border:1.5px dashed rgba(33,150,243,0.35);border-radius:10px;padding:12px;text-align:center;cursor:pointer;">
-                                <input type="file" id="art-proof-${orderId}" accept="image/*,.pdf" style="display:none"
-                                    onchange="document.getElementById('art-proof-zone-${orderId}').innerHTML='✅ ' + this.files[0].name + '<br><span style=\\'font-size:11px;opacity:0.5;\\'>Cliquer pour changer</span>'">
-                                <div style="font-size:18px;margin-bottom:3px;">📎</div>
-                                <div style="font-size:12px;font-weight:600;">Joindre une preuve d'expédition (optionnel)</div>
-                                <div style="font-size:11px;opacity:0.45;margin-top:2px;">JPG, PNG ou PDF</div>
+                                style="margin-bottom:12px;border:1.5px dashed ${recuObligatoire ? 'rgba(251,191,36,0.6)' : 'rgba(33,150,243,0.35)'};border-radius:10px;padding:12px;text-align:center;cursor:pointer;">
+                                <input type="file" id="art-proof-${orderId}" accept="image/*,.pdf" capture="environment" style="display:none"
+                                    onchange="_artPreuveChoisie(this, '${orderId}')">
+                                <div style="font-size:18px;margin-bottom:3px;">📸</div>
+                                <div class="proof-txt" style="font-size:12px;font-weight:600;">${recuObligatoire ? 'Photo du reçu de dépôt <span style="color:#ef4444;">*</span>' : 'Photo (facultatif)'}</div>
+                                <div style="font-size:11px;opacity:0.45;margin-top:2px;">Photo ou PDF</div>
                             </div>
 
-                            <button onclick="artistMarquerExpediee('${orderId}', ${isPoste})"
+                            <button id="art-ship-btn-${orderId}" onclick="artistMarquerExpediee('${orderId}', '${modeLiv}')"
                                 style="width:100%;padding:13px;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;
-                                background:linear-gradient(135deg,#2196f3,#1565c0);color:white;transition:opacity 0.2s;"
-                                onmouseover="this.style.opacity='0.85'" onmouseout="this.style.opacity='1'">
-                                🚚 Confirmer l'expédition
+                                background:linear-gradient(135deg,#2196f3,#1565c0);color:white;transition:opacity 0.2s;">
+                                ${modeLiv === 'yango' ? '🛵 Œuvre remise au livreur' : '📦 Colis déposé — envoyer le reçu'}
                             </button>
                         </div>
 
@@ -6385,13 +6205,14 @@ function safeUrl(value) {
                 // Étape 2 → en attente de confirmation client
                 const trackUrl = order.tracking_number
                     ? getTrackingUrl(order.carrier, order.tracking_number) : null;
-                actionBtn = `
+                actionBtn = _livCodeHtml(order, 'artist') + `
                     <div style="background:rgba(255,193,7,0.1);border:1px solid rgba(255,193,7,0.35);border-radius:14px;padding:18px;margin-top:16px;">
                         <div style="font-weight:700;font-size:14px;margin-bottom:8px;color:#ffe082;">⏳ En attente de confirmation du client</div>
                         <div style="font-size:13px;opacity:0.75;line-height:1.6;">
                             L'acheteur doit confirmer la réception pour que les fonds vous soient versés.<br>
-                            Libération automatique sous 21 jours si aucune action.
+                            Sans réclamation, la réception est confirmée automatiquement ${modeLiv === 'mainpropre' ? '5 jours après le rendez-vous' : '5 jours après l\'envoi'}.
                         </div>
+                        ${order.shipping_proof_url ? `<div style="margin-top:12px;">${_livRecuHtml(order)}</div>` : ''}
                         ${order.tracking_number ? `
                         <div style="margin-top:12px;font-size:13px;opacity:0.8;">
                             📦 ${order.carrier ? escapeHtml(order.carrier.toUpperCase()) + ' · ' : ''}${escapeHtml(order.tracking_number)}
@@ -6431,16 +6252,15 @@ function safeUrl(value) {
                     </div>` + cancelBtn(true);
             }
 
-            // ── Adresse de livraison ──────────────────────────────────────
+            // ── Livraison : mode, coordonnées du client, compagnie / gare / position ──
             const rawAddr = order.shipping_address || order.shippingAddress || '';
-            const addressBlock = rawAddr ? `
-                <div style="background:rgba(212,175,55,0.1);border:1.5px solid rgba(212,175,55,0.4);border-radius:12px;padding:14px 16px;margin-bottom:14px;">
-                    <div style="font-size:12px;font-weight:700;color:#ffe082;letter-spacing:0.5px;margin-bottom:8px;text-transform:uppercase;">📍 Adresse de livraison du client</div>
-                    <div style="font-size:14px;font-weight:600;color:white;line-height:1.7;">${rawAddr.replace(/,\s*/g, '<br>')}</div>
-                    ${order.shipping_mode || order.shippingMode ? `<div style="margin-top:8px;font-size:12px;color:rgba(255,255,255,0.55);">🚚 Mode : ${escapeHtml(order.shipping_name) || escapeHtml(order.shippingName) || (order.shipping_mode || order.shippingMode)}</div>` : ''}
+            const addressBlock = (order.shipping_details || rawAddr) ? `
+                <div style="background:rgba(212,175,55,0.1);border:1.5px solid rgba(212,175,55,0.4);border-radius:12px;padding:4px 6px;margin-bottom:14px;">
+                    ${_livResumeCommande(order, 'artist')}
+                    ${!order.shipping_details && rawAddr ? `<div class="liv-cmd-ligne" style="padding:0 10px 10px;">📍 ${escapeHtml(rawAddr)}</div>` : ''}
                 </div>` : `
                 <div style="background:rgba(239,68,68,0.07);border:1px solid rgba(239,68,68,0.25);border-radius:12px;padding:12px 16px;margin-bottom:14px;">
-                    <div style="font-size:13px;color:#f87171;">⚠️ Adresse de livraison non renseignée — contactez l'admin</div>
+                    <div style="font-size:13px;color:#f87171;">⚠️ Coordonnées du client non renseignées — contactez l'admin</div>
                 </div>`;
 
             // ── Badge "Nouvelle" si commande < 24h ────────────────────
@@ -6578,32 +6398,46 @@ function safeUrl(value) {
             }
         }
 
-        async function artistMarquerExpediee(orderId, isPoste = false) {
-            const note     = document.getElementById(`art-note-${orderId}`)?.value?.trim() || null;
-            const tracking = isPoste ? (document.getElementById(`art-tracking-${orderId}`)?.value?.trim() || null) : null;
+        function _artPreuveChoisie(input, orderId) {
+            const zone = document.querySelector('#art-proof-zone-' + orderId + ' .proof-txt');
+            const f = input.files && input.files[0];
+            if (zone && f) zone.innerHTML = '✅ ' + escapeHtml(f.name) + '<br><span style="font-size:11px;opacity:0.5;">Toucher pour changer</span>';
+        }
 
-            // Validation : tracking obligatoire pour La Poste
-            if (isPoste && !tracking) {
+        async function artistMarquerExpediee(orderId, mode = 'poste') {
+            if (mode === true) mode = 'poste';
+            if (!mode || mode === false) mode = 'poste';
+            const note     = document.getElementById(`art-note-${orderId}`)?.value?.trim() || '';
+            const trackEl  = document.getElementById(`art-tracking-${orderId}`);
+            const tracking = trackEl?.value?.trim() || '';
+            const proofFile = document.getElementById(`art-proof-${orderId}`)?.files?.[0] || null;
+
+            // Règles de chaque mode : La Poste = n° de suivi + photo du reçu ; transport = photo du reçu
+            if (mode === 'poste' && !tracking) {
                 showToast('⚠️ Le numéro de suivi La Poste est obligatoire');
-                document.getElementById(`art-tracking-${orderId}`)?.focus();
-                document.getElementById(`art-tracking-${orderId}`).style.borderColor = 'rgba(239,68,68,0.8)';
+                if (trackEl) { trackEl.focus(); trackEl.style.borderColor = 'rgba(239,68,68,0.8)'; }
                 return;
             }
-            const proofInput = document.getElementById(`art-proof-${orderId}`);
-            const proofFile  = proofInput?.files?.[0] || null;
+            if ((mode === 'poste' || mode === 'transport') && !proofFile) {
+                showToast('📸 Ajoutez la photo du reçu de dépôt du colis');
+                const zone = document.getElementById(`art-proof-zone-${orderId}`);
+                if (zone) { zone.style.borderColor = 'rgba(239,68,68,0.8)'; zone.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                return;
+            }
 
-            const btn = document.querySelector(`[onclick="artistMarquerExpediee('${orderId}')"]`);
+            const btn = document.getElementById(`art-ship-btn-${orderId}`);
+            const texteBtn = btn ? btn.innerHTML : '';
             if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Envoi en cours...'; }
+            const rendre = () => { if (btn) { btn.disabled = false; btn.innerHTML = texteBtn; } };
 
-            const artistId = currentUser?.id || currentUser?.googleId || currentUser?.email;
-
-            // Lire le fichier preuve en base64 si fourni
             let proofUrl = null;
             if (proofFile) {
                 try {
                     proofUrl = await ArkylImages.toDataURL(proofFile, 'proof'); // réduite avant l'envoi
                 } catch (err) {
-                    showToast('⚠️ Preuve non envoyée : ' + err.message);
+                    showToast('⚠️ Photo non lisible : ' + err.message);
+                    rendre();
+                    return;
                 }
             }
 
@@ -6614,26 +6448,21 @@ function safeUrl(value) {
                     body: JSON.stringify({
                         action: 'update_shipping',
                         order_id: orderId,
-                        artist_id: artistId,
-                        status: 'Expédiée',
                         tracking_number: tracking || null,
-                        carrier: isPoste ? 'LAPOSTE_CI' : null,
-                        note: note || 'Commande expédiée par l\'artiste',
+                        note: note,
                         shipping_proof_url: proofUrl,
                     })
                 });
                 const data = await resp.json();
-                if (data.success) {
-                    showToast('🚚 Expédition confirmée ! L\'acheteur a été notifié.');
-                    addNotification('📦 Commande expédiée', `Commande #${orderId} marquée comme expédiée.`);
-                } else {
-                    showToast('❌ Erreur : ' + (data.error || 'Inconnue'));
-                    if (btn) { btn.disabled = false; btn.innerHTML = '🚚 Confirmer l\'expédition'; }
+                if (!data.success) {
+                    showToast('❌ ' + (data.error || 'Envoi impossible'));
+                    rendre();
                     return;
                 }
-            } catch(e) {
+                showToast(mode === 'yango' ? '🛵 Remise au livreur confirmée — le client est prévenu.' : '📦 Dépôt confirmé — le client a reçu le reçu.');
+            } catch (e) {
                 showToast('❌ Erreur réseau lors de l\'envoi');
-                if (btn) { btn.disabled = false; btn.innerHTML = '🚚 Confirmer l\'expédition'; }
+                rendre();
                 return;
             }
 
@@ -11150,8 +10979,16 @@ function safeUrl(value) {
             const width  = parseFloat(document.getElementById('artwork-width').value)  || null;
             const height = parseFloat(document.getElementById('artwork-height').value) || null;
 
-            // Poids pour calcul de port La Poste (en grammes)
+            // Poids du colis pour les frais La Poste (en grammes) : obligatoire
             const weight_g = parseInt(document.getElementById('artwork-weight')?.value) || 0;
+            if (weight_g <= 0) {
+                showToast('⚖️ Indiquez le poids du colis en grammes (emballage compris)');
+                document.getElementById('artwork-weight')?.focus();
+                return;
+            }
+            if (weight_g > 30000) {
+                showToast('ℹ️ Plus de 30 kg : La Poste ne pourra pas être proposée pour cette œuvre');
+            }
 
             // Get country / city
             // artwork-country = <select> → .value retourne l'option sélectionnée

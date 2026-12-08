@@ -79,11 +79,12 @@ try {
             'description' => $item['description'] ?? null,
             'artist' => $item['artist'] ?? null,
             'artist_name' => $item['artist_name'] ?? $item['artist'] ?? null,
+            'artist_id' => isset($item['artist_id']) ? (string) $item['artist_id'] : null,
             'artist_country' => $item['artist_country'] ?? null,
             // ✅ Localisation de l'oeuvre — indispensable pour le calcul des frais de livraison
             'city'           => $item['city']    ?? null,
             'country'        => $item['country'] ?? $item['artist_country'] ?? null,
-            'weight_g'       => isset($item['weight_g']) ? intval($item['weight_g']) : 500,
+            'weight_g'       => isset($item['weight_g']) ? intval($item['weight_g']) : 0,
             'is_sold'        => !empty($item['is_sold']) && $item['is_sold'] !== 'f' && $item['is_sold'] !== '0',
             'badge' => $item['badge'] ?? 'Disponible',
             'image_url' => $firstPhoto,

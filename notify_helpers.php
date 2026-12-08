@@ -182,7 +182,7 @@ function arkylNotifyFollowers(PDO $db, string $artistId, string $type, string $t
     }
 }
 
-function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, $shippingAddress = '', $shippingName = '') {
+function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, $shippingAddress = '', $shippingName = '', array $livraison = []) {
 
     // S'assurer que la table est à jour
     ensureNotificationsTable($db);
@@ -212,7 +212,10 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
 
         $notifTitle   = "🎉 Nouvelle commande — {$orderNumber}";
         $adresseStr   = $shippingAddress ? " | 📍 Adresse : {$shippingAddress}" : '';
-        $notifMessage = "Bonne nouvelle {$artistName} ! {$buyerName} vient de commander {$titlesStr} pour un montant de " . number_format($itemsTotal, 0, ',', ' ') . " FCFA.{$adresseStr}";
+        // Ce que l'artiste doit faire selon le mode de livraison choisi par le client
+        $consigne     = ($livraison && function_exists('arkylLivConsigneArtiste')) ? arkylLivConsigneArtiste($livraison) : '';
+        $notifMessage = "Bonne nouvelle {$artistName} ! {$buyerName} vient de commander {$titlesStr} pour un montant de " . number_format($itemsTotal, 0, ',', ' ') . " FCFA.{$adresseStr}"
+                      . ($consigne ? "\n{$consigne}" : '');
 
         // ── 2. Notification en base de données (avec colonne 'type') ──
         try {
@@ -226,7 +229,8 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
 
         // ── 2 bis. Notification sur le téléphone de l'artiste ──
         arkylPushToKeys($db, [$artistId], "🛒 Nouvelle commande — {$orderNumber}",
-            "{$buyerName} a commandé {$titlesStr} (" . number_format($itemsTotal, 0, ',', ' ') . " FCFA). Préparez l'expédition.",
+            "{$buyerName} a commandé {$titlesStr} (" . number_format($itemsTotal, 0, ',', ' ') . " FCFA). "
+            . (($livraison['mode'] ?? '') === 'mainpropre' ? 'Répondez à sa proposition de rendez-vous.' : 'Préparez l\'expédition (' . ($shippingName ?: 'livraison') . ').'),
             ARKYL_LIEN_COMMANDES, 'new_order-' . $orderNumber);
 
         // ── 3. Email à l'artiste ──────────────────────────────────────
@@ -281,6 +285,7 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
             <p style="color:#aaa;font-size:12px;margin:10px 0 0;">Utilisez cette adresse pour préparer et expédier votre œuvre.</p>
           </td></tr>
         </table>' : '') . '
+        ' . ($consigne ? '<p style="color:#fff;background:#2a1f12;border-left:3px solid #d4af37;border-radius:8px;padding:12px 14px;font-size:14px;line-height:1.6;margin:0 0 20px;">' . htmlspecialchars($consigne) . '</p>' : '') . '
         <p style="color:#aaa;font-size:13px;margin:0 0 8px;">Œuvres commandées :</p>
         <table width="100%" cellpadding="0" cellspacing="0" style="background:#111;border-radius:12px;overflow:hidden;">
           <tr style="background:#1f1f1f;">
@@ -294,7 +299,7 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
           </tr>
         </table>
         <p style="color:#aaa;font-size:13px;margin:24px 0 0;line-height:1.6;">
-          Connectez-vous à votre espace artiste pour confirmer l\'expédition.
+          Connectez-vous à votre espace artiste (« Mes ventes ») pour la suite de la livraison.
         </p>
       </td></tr>
       <tr><td style="background:#111;padding:20px;text-align:center;border-top:1px solid #222;">

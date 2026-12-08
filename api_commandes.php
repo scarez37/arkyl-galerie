@@ -12,6 +12,11 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
 }
 require_once __DIR__ . '/notify_helpers.php';
 require_once __DIR__ . '/stripe_order_helper.php';
+require_once __DIR__ . '/livraison_helper.php';
+
+// Protection de l'acheteur : sans réclamation, la réception est confirmée automatiquement
+// 5 jours après l'envoi (ou après le rendez-vous « main propre »).
+const ARKYL_DELAI_RECEPTION_JOURS = 5;
 
 // États du séquestre (voir « Cycle de vie d'une commande » en bas du fichier).
 // Déclarés ICI : en PHP, une constante n'existe qu'une fois sa ligne exécutée, et le routeur ci-dessous s'arrête avant la fin du fichier.
@@ -99,11 +104,12 @@ function handleApiGet() {
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_proof_url TEXT");
                 $db->exec("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS artist_id VARCHAR(255)");
                 arkylEnsureOrderColumns($db);
+                arkylLivEnsureTables($db);
             } catch (Exception $migEx) {
                 error_log('Migration auto orders: ' . $migEx->getMessage());
             }
 
-            // 21 jours après l'expédition sans réclamation → réception confirmée automatiquement
+            // 5 jours après l'envoi (ou le rendez-vous) sans réclamation → réception confirmée automatiquement
             arkylAutoReleaseExpired($db);
 
             // ── Construction de la requête SQL avec filtrage direct en BDD ──
@@ -150,6 +156,15 @@ function handleApiGet() {
                     o.shipped_at, o.delivered_at,
                     o.cancel_reason, o.cancelled_by, o.cancelled_at,
                     o.refund_method, o.refund_reference, o.refund_amount, o.refunded_at,
+                    o.shipping_mode, o.shipping_details, o.handover_code, COALESCE(o.handover_attempts, 0) AS handover_attempts,
+                    COALESCE(
+                        (SELECT json_agg(json_build_object(
+                                    'id', r.id, 'lieu', r.lieu, 'gps', r.gps, 'rdv_at', r.rdv_at, 'statut', r.statut,
+                                    'message', r.message, 'created_at', r.created_at, 'answered_at', r.answered_at
+                                ) ORDER BY r.created_at ASC)
+                         FROM order_rdv r WHERE r.order_id = o.id),
+                        '[]'
+                    ) AS rendez_vous,
                     EXISTS (SELECT 1 FROM artist_payments ap WHERE ap.order_id = o.id) AS payout_done,
                     COALESCE(
                         json_agg(
@@ -201,6 +216,13 @@ function handleApiGet() {
             foreach ($allOrders as &$order) {
                 $order['items']    = json_decode($order['items']    ?? '[]', true) ?: [];
                 $order['timeline'] = json_decode($order['timeline'] ?? '[]', true) ?: [];
+                $order['rendez_vous'] = json_decode($order['rendez_vous'] ?? '[]', true) ?: [];
+                $order['shipping_details'] = json_decode((string) ($order['shipping_details'] ?? ''), true) ?: null;
+                $order['shipping_mode'] = arkylLivModeCommande($order);
+                // Le code de remise « main propre » est donné à l'ARTISTE : jamais envoyé à l'acheteur
+                if (!$isAdmin && $user_id !== '') {
+                    unset($order['handover_code']);
+                }
                 // ── Pour un artiste : masquer l'adresse de livraison complète si pas admin
                 // L'artiste voit l'adresse de livraison (il doit expédier)
                 // Mais on retire les infos de paiement sensibles
@@ -586,6 +608,7 @@ function handleApiPost() {
             try { $db->exec($sql); } catch (Exception $e) {}
         }
         arkylEnsureOrderColumns($db);
+        arkylLivEnsureTables($db);
 
         // ── update_status (admin ; artiste : libellé de suivi seulement) ──
         if ($action === 'update_status') {
@@ -666,21 +689,50 @@ function handleApiPost() {
                 echo json_encode(['success' => false, 'error' => 'Cette commande ne peut pas être expédiée (état : ' . arkylEscrowLabel($es) . ').']);
                 return;
             }
-            $tracking = $body['tracking_number'] ?? null;
+            $mode     = arkylLivModeCommande($order);
+            $liv      = json_decode((string) ($order['shipping_details'] ?? ''), true) ?: [];
+            $tracking = arkylLivTexte($body['tracking_number'] ?? '', 60) ?: null;
             $carrier  = $body['carrier'] ?? null;
-            $note     = $body['note'] ?? 'Commande expédiée par l\'artiste';
+            $note     = arkylLivTexte($body['note'] ?? '', 300);
             $proof    = $body['shipping_proof_url'] ?? null;
             if (is_string($proof) && strlen($proof) > ARKYL_MAX_IMG_PROOF) {
                 echo json_encode(['success' => false, 'error' => "La preuve d'expédition est trop lourde. Rechargez la page puis réessayez."]);
                 return;
             }
             $first = ($es === 'payée_en_attente');
-            // Les 21 jours de protection de l'acheteur courent à partir de l'EXPÉDITION
-            $releaseSql = $first ? "NOW() + INTERVAL '21 days'" : 'escrow_auto_release_date';
+            // Règles de chaque mode de livraison
+            if ($mode === 'mainpropre') {
+                echo json_encode(['success' => false, 'error' => 'Main propre : acceptez le rendez-vous proposé par le client (pas d\'expédition).']);
+                return;
+            }
+            $aDejaPreuve = !empty($order['shipping_proof_url']);
+            if ($first && in_array($mode, ['poste', 'transport'], true) && empty($proof) && !$aDejaPreuve) {
+                echo json_encode(['success' => false, 'error' => 'Ajoutez la photo du reçu de dépôt du colis (obligatoire pour ' . arkylLivLibelle($mode) . ').']);
+                return;
+            }
+            if ($first && $mode === 'poste' && !$tracking && empty($order['tracking_number'])) {
+                echo json_encode(['success' => false, 'error' => 'Indiquez le numéro de suivi La Poste.']);
+                return;
+            }
+            if ($mode === 'poste') {
+                $carrier = 'LAPOSTE_CI';
+            } elseif ($mode === 'transport') {
+                $carrier = mb_substr((string) ($liv['compagnie'] ?? 'Transport'), 0, 100);
+            } elseif ($mode === 'yango') {
+                $carrier = 'YANGO';
+            }
+            $etape = $mode === 'yango' ? 'Remise au livreur Yango' : ($mode === 'transport' ? 'Colis déposé en gare' : 'Expédiée');
+            if ($note === '') {
+                $note = ['poste' => 'Colis déposé à La Poste par l\'artiste',
+                         'transport' => 'Colis déposé chez ' . ($liv['compagnie'] ?? 'la compagnie') . ' par l\'artiste',
+                         'yango' => 'Œuvre remise au livreur Yango par l\'artiste'][$mode];
+            }
+            // Les 5 jours de protection de l'acheteur courent à partir de l'ENVOI
+            $releaseSql = $first ? "NOW() + INTERVAL '" . ARKYL_DELAI_RECEPTION_JOURS . " days'" : 'escrow_auto_release_date';
 
             $stmt = $db->prepare("
                 UPDATE orders SET
-                    status = 'Expédiée',
+                    status = :etape,
                     escrow_status = 'expédiée',
                     tracking_number = COALESCE(:tracking, tracking_number),
                     carrier = COALESCE(:carrier, carrier),
@@ -691,19 +743,25 @@ function handleApiPost() {
                 WHERE id = :id
                 RETURNING id, order_number, user_id
             ");
-            $stmt->execute([':tracking' => $tracking, ':carrier' => $carrier, ':proof' => $proof, ':id' => (int) $order['id']]);
+            $stmt->execute([':tracking' => $tracking, ':carrier' => $carrier, ':proof' => $proof, ':id' => (int) $order['id'], ':etape' => $etape]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($row) {
-                arkylAddTimeline($db, (int) $row['id'], 'Expédiée',
+                arkylAddTimeline($db, (int) $row['id'], $etape,
                     $first ? (string) $note : 'Informations de suivi mises à jour' . ($tracking ? ' — n° ' . $tracking : ''), 'artist');
                 if ($first) {
-                    arkylNotifyClient($db, $row, 'shipped', '🚚 Votre commande est en route !',
-                        'Bonne nouvelle ! Votre commande ' . ($row['order_number'] ?? '') . ' a été expédiée.'
-                        . ($tracking ? ' N° de suivi : ' . $tracking . '.' : '')
-                        . ' Confirmez la réception dès que le colis arrive. Sans réclamation sous 21 jours, la réception sera considérée comme confirmée.');
+                    $msg = [
+                        'poste'     => 'Bonne nouvelle ! Votre commande ' . ($row['order_number'] ?? '') . ' a été déposée à La Poste.'
+                                       . ($tracking ? ' N° de suivi : ' . $tracking . '.' : ''),
+                        'transport' => 'Bonne nouvelle ! Votre colis ' . ($row['order_number'] ?? '') . ' a été déposé chez ' . ($liv['compagnie'] ?? 'la compagnie')
+                                       . '. Retirez-le à : ' . ($liv['gare'] ?? 'votre gare') . '.' . ($tracking ? ' N° du reçu : ' . $tracking . '.' : ''),
+                        'yango'     => 'Votre œuvre (' . ($row['order_number'] ?? '') . ') est partie avec un livreur Yango. Payez la course au livreur à l\'arrivée.',
+                    ][$mode];
+                    arkylNotifyClient($db, $row, 'shipped', $mode === 'yango' ? '🛵 Votre œuvre arrive !' : '🚚 Votre commande est en route !',
+                        $msg . ' Confirmez la réception dès que vous l\'avez. Sans réclamation sous ' . ARKYL_DELAI_RECEPTION_JOURS
+                        . ' jours, la réception sera considérée comme confirmée.');
                     arkylNotifyAdmins($db, '🚚 Commande expédiée — ' . $row['order_number'],
-                        'L\'artiste a expédié la commande ' . $row['order_number'] . ($tracking ? ' (suivi : ' . $tracking . ')' : '') . '.',
+                        'L\'artiste a envoyé la commande ' . $row['order_number'] . ' (' . arkylLivLibelle($mode) . ')' . ($tracking ? ' — suivi : ' . $tracking : '') . '.',
                         false, 'shipped-' . $row['order_number']);
                 }
                 $fullStmt = $db->prepare("
@@ -742,9 +800,32 @@ function handleApiPost() {
             }
             // Le client confirme un colis EXPÉDIÉ ; l'admin peut aussi clore un litige en faveur de l'artiste
             $allowed = $isAdm ? ['expédiée', 'litige'] : ['expédiée'];
+            $modeLiv = arkylLivModeCommande($order);
             if (!in_array($es, $allowed, true)) {
-                echo json_encode(['success' => false, 'error' => 'La réception ne peut être confirmée que pour une commande expédiée (état actuel : ' . arkylEscrowLabel($es) . ').']);
+                echo json_encode(['success' => false, 'error' => $modeLiv === 'mainpropre'
+                    ? 'Le rendez-vous n\'est pas encore accepté par l\'artiste.'
+                    : 'La réception ne peut être confirmée que pour une commande expédiée (état actuel : ' . arkylEscrowLabel($es) . ').']);
                 return;
+            }
+            // Main propre : l'artiste donne le code au client au moment de la remise ; le client le tape ici
+            if ($modeLiv === 'mainpropre' && !$isAdm) {
+                if ((int) ($order['handover_attempts'] ?? 0) >= 5) {
+                    echo json_encode(['success' => false, 'error' => 'Trop de codes erronés : contactez ARKYL pour confirmer la remise.']);
+                    return;
+                }
+                $code = preg_replace('/\D/', '', (string) ($body['code'] ?? ''));
+                if ($code === '') {
+                    echo json_encode(['success' => false, 'error' => 'Tapez le code que l\'artiste vous donne au moment de la remise.']);
+                    return;
+                }
+                if (empty($order['handover_code']) || !hash_equals((string) $order['handover_code'], $code)) {
+                    $db->prepare('UPDATE orders SET handover_attempts = COALESCE(handover_attempts, 0) + 1 WHERE id = :id')
+                       ->execute([':id' => (int) $order['id']]);
+                    $reste = 4 - (int) ($order['handover_attempts'] ?? 0);
+                    echo json_encode(['success' => false, 'error' => 'Code incorrect.'
+                        . ($reste > 0 ? ' Encore ' . $reste . ' essai' . ($reste > 1 ? 's' : '') . '.' : ' Contactez ARKYL.')]);
+                    return;
+                }
             }
             $stmt = $db->prepare("
                 UPDATE orders SET status = 'Livrée', escrow_status = 'livrée_confirmée',
@@ -756,7 +837,8 @@ function handleApiPost() {
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($row) {
                 arkylAddTimeline($db, (int) $row['id'], 'Livrée',
-                    ($isAdm ? 'Réception confirmée par l\'administrateur' : 'Réception confirmée par le client') . ' — l\'artiste peut maintenant être payé',
+                    ($isAdm ? 'Réception confirmée par l\'administrateur' : ($modeLiv === 'mainpropre' ? 'Remise en main propre confirmée par le client (code vérifié)' : 'Réception confirmée par le client'))
+                    . ' — l\'artiste peut maintenant être payé',
                     $isAdm ? 'admin' : 'client');
                 arkylNotifyOrderArtists($db, $row, 'reception_confirmed', '🎉 Réception confirmée !',
                     'Le client a bien reçu la commande #' . $row['order_number'] . '. L\'administrateur ARKYL va vous verser vos fonds. Merci pour cette belle vente !');
@@ -995,7 +1077,7 @@ function handleApiPost() {
                 if ($es !== 'livrée_confirmée') {
                     $db->rollBack();
                     echo json_encode(['success' => false, 'error' => 'Paiement de l\'artiste impossible : la commande est « ' . arkylEscrowLabel($es)
-                        . ' ». Il faut d\'abord que la réception soit confirmée (par le client, ou automatiquement 21 jours après l\'expédition).']);
+                        . ' ». Il faut d\'abord que la réception soit confirmée (par le client, ou automatiquement 5 jours après l\'envoi ou le rendez-vous).']);
                     return;
                 }
 
@@ -1109,6 +1191,153 @@ function handleApiPost() {
             } catch (Exception $e) {
                 echo json_encode(['success' => false, 'transactions' => [], 'error' => arkylSafeError($e)]);
             }
+            return;
+        }
+
+        // ── proposer_rdv (acheteur, livraison « main propre ») ───────────────
+        // Le client propose un lieu + un jour/heure ; l'artiste accepte ou refuse.
+        // Une nouvelle proposition après acceptation annule le code et le rendez-vous précédent.
+        if ($action === 'proposer_rdv') {
+            $db->beginTransaction();
+            try {
+                $order = arkylFindOrder($db, $body['order_id'] ?? '', true);
+                if (!$order) {
+                    throw new RuntimeException('Commande introuvable');
+                }
+                if (!arkylIsAdmin($auth) && !arkylBuyerOwnsOrder($db, $order['id'], $auth)) {
+                    $db->rollBack();
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'error' => 'Seul l\'acheteur peut proposer un rendez-vous']);
+                    return;
+                }
+                if (arkylLivModeCommande($order) !== 'mainpropre') {
+                    throw new RuntimeException('Cette commande n\'est pas en remise en main propre.');
+                }
+                $es = $order['escrow_status'] ?: 'payée_en_attente';
+                if (!in_array($es, ['payée_en_attente', 'expédiée'], true)) {
+                    throw new RuntimeException('Impossible de proposer un rendez-vous : la commande est « ' . arkylEscrowLabel($es) . ' ».');
+                }
+                $lieu = arkylLivTexte($body['lieu'] ?? '', 200);
+                if (mb_strlen($lieu) < 3) {
+                    throw new RuntimeException('Indiquez le lieu du rendez-vous.');
+                }
+                $date = arkylLivDateRdv($body['date'] ?? '');
+                $gps  = arkylLivGps($body['gps'] ?? '');
+                $nb = $db->prepare("SELECT COUNT(*) FROM order_rdv WHERE order_id = :o AND statut = 'proposé'");
+                $nb->execute([':o' => (int) $order['id']]);
+                if ((int) $nb->fetchColumn() > 0) {
+                    // Une seule proposition en attente : la nouvelle remplace l'ancienne
+                    $db->prepare("UPDATE order_rdv SET statut = 'remplacé', answered_at = NOW() WHERE order_id = :o AND statut = 'proposé'")
+                       ->execute([':o' => (int) $order['id']]);
+                }
+                $avaitAccepte = ($es === 'expédiée');
+                if ($avaitAccepte) {
+                    $db->prepare("UPDATE order_rdv SET statut = 'remplacé', answered_at = COALESCE(answered_at, NOW()) WHERE order_id = :o AND statut = 'accepté'")
+                       ->execute([':o' => (int) $order['id']]);
+                }
+                $ins = $db->prepare("INSERT INTO order_rdv (order_id, lieu, gps, rdv_at, statut) VALUES (:o, :l, :g, :d, 'proposé') RETURNING id");
+                $ins->execute([':o' => (int) $order['id'], ':l' => $lieu, ':g' => $gps ?: null, ':d' => $date]);
+                $rdvId = (int) $ins->fetchColumn();
+                $db->prepare("
+                    UPDATE orders SET status = 'Rendez-vous proposé', escrow_status = 'payée_en_attente',
+                           handover_code = NULL, handover_attempts = 0,
+                           escrow_auto_release_date = NULL, shipped_at = NULL, updated_at = NOW()
+                    WHERE id = :id
+                ")->execute([':id' => (int) $order['id']]);
+                arkylAddTimeline($db, (int) $order['id'], 'Rendez-vous proposé',
+                    'Le client propose : ' . $lieu . ' — le ' . arkylLivDateLisible($date)
+                    . ($avaitAccepte ? ' (remplace le rendez-vous accepté)' : ''), 'client');
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                echo json_encode(['success' => false, 'error' => arkylSafeError($e)]);
+                return;
+            }
+            arkylNotifyOrderArtists($db, $order, 'rdv_propose', '🤝 Rendez-vous proposé — Commande #' . $order['order_number'],
+                'Le client propose de récupérer son œuvre à « ' . $lieu . ' » le ' . arkylLivDateLisible($date)
+                . ($gps ? ' (position : ' . arkylLivLienCarte($gps) . ')' : '')
+                . '. Acceptez ou refusez dans « Mes commandes ».');
+            echo json_encode(['success' => true, 'rdv_id' => $rdvId, 'order_number' => $order['order_number']]);
+            return;
+        }
+
+        // ── repondre_rdv (artiste) : accepter → code de remise ; refuser → le client repropose ──
+        if ($action === 'repondre_rdv') {
+            $accepter = filter_var($body['accepter'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $message  = arkylLivTexte($body['message'] ?? '', 300);
+            $db->beginTransaction();
+            try {
+                $order = arkylFindOrder($db, $body['order_id'] ?? '', true);
+                if (!$order) {
+                    throw new RuntimeException('Commande introuvable');
+                }
+                if (!arkylIsAdmin($auth) && !arkylArtistOwnsOrder($db, $order['id'], $auth)) {
+                    $db->rollBack();
+                    http_response_code(403);
+                    echo json_encode(['success' => false, 'error' => 'Accès non autorisé à cette commande']);
+                    return;
+                }
+                if (($order['escrow_status'] ?: 'payée_en_attente') !== 'payée_en_attente') {
+                    throw new RuntimeException('Cette commande n\'attend pas de réponse (état : ' . arkylEscrowLabel($order['escrow_status']) . ').');
+                }
+                $st = $db->prepare("SELECT * FROM order_rdv WHERE id = :r AND order_id = :o AND statut = 'proposé' FOR UPDATE");
+                $st->execute([':r' => (int) ($body['rdv_id'] ?? 0), ':o' => (int) $order['id']]);
+                $rdv = $st->fetch(PDO::FETCH_ASSOC);
+                if (!$rdv) {
+                    throw new RuntimeException('Cette proposition n\'est plus en attente (le client en a peut-être fait une nouvelle). Rechargez la page.');
+                }
+                $code = null;
+                if ($accepter) {
+                    if (strtotime((string) $rdv['rdv_at']) < time() - 3600) {
+                        throw new RuntimeException('Ce rendez-vous est déjà passé : demandez au client d\'en proposer un autre.');
+                    }
+                    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                    $db->prepare("UPDATE order_rdv SET statut = 'accepté', message = :m, answered_at = NOW() WHERE id = :r")
+                       ->execute([':m' => $message ?: null, ':r' => (int) $rdv['id']]);
+                    $db->prepare("
+                        UPDATE orders SET status = 'Rendez-vous confirmé', escrow_status = 'expédiée',
+                               handover_code = :c, handover_attempts = 0, shipped_at = NOW(),
+                               escrow_auto_release_date = (:d)::timestamptz + INTERVAL '" . ARKYL_DELAI_RECEPTION_JOURS . " days',
+                               updated_at = NOW()
+                        WHERE id = :id
+                    ")->execute([':c' => $code, ':d' => $rdv['rdv_at'], ':id' => (int) $order['id']]);
+                    arkylAddTimeline($db, (int) $order['id'], 'Rendez-vous confirmé',
+                        'L\'artiste accepte le rendez-vous : ' . $rdv['lieu'] . ' — le ' . arkylLivDateLisible($rdv['rdv_at'])
+                        . ($message ? ' — « ' . $message . ' »' : ''), 'artist');
+                } else {
+                    $db->prepare("UPDATE order_rdv SET statut = 'refusé', message = :m, answered_at = NOW() WHERE id = :r")
+                       ->execute([':m' => $message ?: null, ':r' => (int) $rdv['id']]);
+                    $db->prepare("UPDATE orders SET status = 'Rendez-vous à fixer', updated_at = NOW() WHERE id = :id")
+                       ->execute([':id' => (int) $order['id']]);
+                    arkylAddTimeline($db, (int) $order['id'], 'Rendez-vous refusé',
+                        'L\'artiste ne peut pas à ce moment-là' . ($message ? ' — « ' . $message . ' »' : '') . '. Le client peut proposer un autre rendez-vous.', 'artist');
+                }
+                $db->commit();
+            } catch (Throwable $e) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                echo json_encode(['success' => false, 'error' => arkylSafeError($e)]);
+                return;
+            }
+            $quand = arkylLivDateLisible($rdv['rdv_at']);
+            if ($accepter) {
+                arkylNotifyClient($db, $order, 'rdv_accepte', '🤝 Rendez-vous confirmé',
+                    'L\'artiste vous attend à « ' . $rdv['lieu'] . ' » le ' . $quand . ($message ? ' (« ' . $message . ' »)' : '')
+                    . '. Au moment de la remise, l\'artiste vous donnera un code à 6 chiffres : tapez-le dans « Mes commandes » pour confirmer la réception.');
+                arkylNotifyOrderArtists($db, $order, 'rdv_code', '🔑 Code de remise — Commande #' . $order['order_number'],
+                    'Rendez-vous confirmé le ' . $quand . ' à « ' . $rdv['lieu'] . ' ». Votre code de remise : ' . $code
+                    . '. Donnez-le au client seulement quand il a l\'œuvre en main.');
+                arkylNotifyAdmins($db, '🤝 Remise en main propre fixée — ' . $order['order_number'],
+                    'Rendez-vous accepté par l\'artiste : ' . $rdv['lieu'] . ', le ' . $quand . '.', false, 'rdv-' . $order['order_number']);
+            } else {
+                arkylNotifyClient($db, $order, 'rdv_refuse', '📅 Proposez un autre rendez-vous',
+                    'L\'artiste ne peut pas le ' . $quand . ' à « ' . $rdv['lieu'] . ' »' . ($message ? ' : « ' . $message . ' »' : '')
+                    . '. Proposez un autre lieu ou une autre heure dans « Mes commandes ».');
+            }
+            echo json_encode(['success' => true, 'accepte' => $accepter, 'code' => $code, 'order_number' => $order['order_number']]);
             return;
         }
 
@@ -1232,7 +1461,7 @@ function handleStripeWebhook() {
 // ═══════════════════════════════════════════════════════════════════
 // Cycle de vie d'une commande (séquestre) — règles communes
 //
-//   payée_en_attente ──(artiste expédie)──▶ expédiée ──(client confirme, ou 21 j sans réclamation)──▶
+//   payée_en_attente ──(artiste expédie / rendez-vous accepté)──▶ expédiée ──(client confirme, ou 5 j sans réclamation)──▶
 //   livrée_confirmée ──(admin verse l'artiste, une seule fois)──▶ fonds_libérés
 //
 //   payée_en_attente / expédiée / litige ──(artiste ou admin annule)──▶ annulée_a_rembourser
@@ -1310,7 +1539,7 @@ function arkylAddTimeline(PDO $db, int $orderId, string $status, string $note, s
 }
 
 /**
- * Libération automatique promise aux clients et aux artistes : 21 jours après l'expédition sans
+ * Libération automatique promise aux clients et aux artistes : 5 jours après l'envoi (ou le rendez-vous) sans
  * réclamation, la réception est considérée comme confirmée (l'artiste peut alors être payé).
  * Appelée à chaque consultation de la liste des commandes (pas de tâche planifiée sur l'hébergement).
  */
@@ -1321,17 +1550,19 @@ function arkylAutoReleaseExpired(PDO $db): void {
                    delivered_at = NOW(), updated_at = NOW()
             WHERE escrow_status = 'expédiée'
               AND escrow_auto_release_date IS NOT NULL AND escrow_auto_release_date < NOW()
-            RETURNING id, order_number, user_id
+            RETURNING id, order_number, user_id, shipping_mode, shipping_name
         ");
+        $j = ARKYL_DELAI_RECEPTION_JOURS;
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $o) {
+            $apres = arkylLivModeCommande($o) === 'mainpropre' ? 'le rendez-vous' : 'l\'envoi';
             arkylAddTimeline($db, (int) $o['id'], 'Livrée',
-                'Réception confirmée automatiquement : 21 jours après l\'expédition sans réclamation du client', 'system');
+                "Réception confirmée automatiquement : $j jours après $apres sans réclamation du client", 'system');
             arkylNotifyOrderArtists($db, $o, 'reception_confirmed', '📬 Réception confirmée (automatique)',
-                'Aucune réclamation 21 jours après l\'expédition de la commande #' . $o['order_number'] . ' : l\'administrateur va vous verser vos fonds.');
+                "Aucune réclamation $j jours après $apres de la commande #" . $o['order_number'] . ' : l\'administrateur va vous verser vos fonds.');
             arkylNotifyClient($db, $o, 'delivered', '📬 Commande ' . $o['order_number'] . ' clôturée',
-                'Sans réclamation de votre part 21 jours après l\'expédition, la réception de votre commande est considérée comme confirmée. Merci pour votre achat !');
+                "Sans réclamation de votre part $j jours après $apres, la réception de votre commande est considérée comme confirmée. Merci pour votre achat !");
             arkylNotifyAdmins($db, '💰 Artiste à payer — ' . $o['order_number'],
-                'Réception confirmée automatiquement (21 jours sans réclamation) : versez sa part à l\'artiste depuis la trésorerie.',
+                "Réception confirmée automatiquement ($j jours sans réclamation) : versez sa part à l'artiste depuis la trésorerie.",
                 true, 'a_payer-' . $o['order_number']);
         }
     } catch (Throwable $e) {

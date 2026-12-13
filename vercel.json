@@ -1,7 +1,7 @@
 {
   "cleanUrls": false,
   "rewrites": [
-    { "source": "/(.*)\\.php", "destination": "https://arkyl-galerie-nvwn.onrender.com/$1.php" }
+    { "source": "/(.*)\\.php", "destination": "https://arkyl-galerie.onrender.com/$1.php" }
   ],
   "headers": [
     {

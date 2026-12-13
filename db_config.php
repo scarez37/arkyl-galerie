@@ -86,7 +86,8 @@ if (!function_exists('getDatabase')) {
             $pdo = new PDO($dsn, $user, $pass, $options);
             return $pdo;
         } catch (PDOException $e) {
-            // Le message réel (hôte, utilisateur…) reste dans les logs.
+            // Le message réel (hôte, utilisateur…) reste dans les logs (et sert au diagnostic de api_sante.php).
+            $GLOBALS['ARKYL_DB_ERREUR'] = $e->getMessage();
             error_log('ARKYL db_config : connexion impossible — ' . $e->getMessage());
             throw new Exception('Connexion à la base de données impossible.');
         }

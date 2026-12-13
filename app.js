@@ -13287,8 +13287,9 @@ function safeUrl(value) {
 
     async function _premierePageGalerie(urlAPI, grille) {
         const debut = Date.now();
-        const minuteur = setInterval(() => _messageAttenteGalerie(grille, Date.now() - debut), 1000);
-        let essai = 0;
+        let etapeForcee = null;   // 'base' : le serveur répond, mais pas sa base de données
+        const minuteur = setInterval(() => _messageAttenteGalerie(grille, etapeForcee || Date.now() - debut), 1000);
+        let essai = 0, erreursBase = 0;
         try {
             for (;;) {
                 try {
@@ -13305,6 +13306,11 @@ function safeUrl(value) {
                 } catch (e) {
                     essai++;
                     console.warn(`⏳ Galerie : pas encore de réponse du serveur (essai ${essai})`, e && e.message);
+                    // Le serveur est réveillé mais n'atteint pas la base : on le dit (au lieu de « se prépare… »)
+                    if (/base de donn[ée]es/i.test((e && e.message) || '') && ++erreursBase >= 2) {
+                        etapeForcee = 'base';
+                        _messageAttenteGalerie(grille, 'base');
+                    }
                     if (_galerieAfficheDesOeuvres(grille)) { _messageAttenteGalerie(grille, null); return null; }
                     if (navigator.onLine === false) { _messageAttenteGalerie(grille, 'horsligne'); return null; }
                     if (Date.now() - debut > 3 * 60 * 1000) { _messageAttenteGalerie(grille, 'echec'); return null; }
@@ -13316,7 +13322,7 @@ function safeUrl(value) {
         }
     }
 
-    // ms : temps d'attente écoulé | null : terminé | 'echec' | 'horsligne'
+    // ms : temps d'attente écoulé | null : terminé | 'echec' | 'horsligne' | 'base'
     function _galerieAfficheDesOeuvres(grille) {
         return !!(grille && grille.querySelector('.product-card:not(.skeleton-card)'));
     }
@@ -13343,6 +13349,10 @@ function safeUrl(value) {
                 el.innerHTML = '<div class="galerie-attente-titre">La galerie se prépare…</div>'
                     + '<div class="galerie-attente-texte">La première ouverture peut prendre jusqu\'à une minute. Merci de patienter, les œuvres arrivent.</div>'
                     + '<div class="galerie-attente-barre"><span></span></div>';
+            } else if (etape === 'base') {
+                el.innerHTML = '<div class="galerie-attente-titre">La galerie est momentanément indisponible</div>'
+                    + '<div class="galerie-attente-texte">Le serveur répond, mais n\'arrive pas à joindre la base des œuvres. Nouvel essai automatique…</div>'
+                    + '<div class="galerie-attente-barre"><span style="width:100%;opacity:.45"></span></div>';
             } else if (etape === 'horsligne') {
                 grille.innerHTML = '';
                 el.innerHTML = '<div class="galerie-attente-titre">📡 Pas de connexion internet</div>'

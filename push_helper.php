@@ -116,9 +116,9 @@ function arkylVapidAuthorization(PDO $db, string $endpoint): string {
     if (isset($memo[$aud]) && $memo[$aud]['until'] > time()) {
         return $memo[$aud]['header'];
     }
-    $sub = getenv('VAPID_SUBJECT') ?: (getenv('APP_URL') ?: 'https://arkyl-galerie.vercel.app');
+    $sub = getenv('VAPID_SUBJECT') ?: (getenv('APP_URL') ?: 'https://arkyl.site');
     if (strpos($sub, 'mailto:') !== 0 && strpos($sub, 'https://') !== 0) {
-        $sub = 'https://arkyl-galerie.vercel.app';
+        $sub = 'https://arkyl.site';
     }
     $h = arkylB64uEncode(json_encode(['typ' => 'JWT', 'alg' => 'ES256']));
     $c = arkylB64uEncode(json_encode(['aud' => $aud, 'exp' => time() + 12 * 3600, 'sub' => $sub]));

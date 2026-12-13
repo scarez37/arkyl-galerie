@@ -34,8 +34,12 @@ if (getenv('STRIPE_API_BASE')) {
 
 require_once __DIR__ . '/livraison_helper.php';
 
-// 🌐 URL de base du serveur (pour les redirections Stripe)
-$baseUrl = getenv('APP_URL') ?: 'https://arkyl-galerie-nvwn.onrender.com';
+// 🌐 Retour après paiement : sur le site d'où vient le client (arkyl.site, ancienne adresse…),
+// sinon APP_URL, sinon l'adresse publique. Même site = même session (connexion conservée).
+$origine = rtrim((string) ($_SERVER['HTTP_ORIGIN'] ?? ''), '/');
+$baseUrl = ($origine !== '' && arkylOriginAllowed($origine))
+    ? $origine
+    : rtrim(getenv('APP_URL') ?: 'https://arkyl.site', '/');
 
 try {
     $db = getDatabase();

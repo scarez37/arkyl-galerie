@@ -50,7 +50,7 @@ function ensureNotificationsTable($db) {
 
 /** Adresse publique du site (liens des e-mails). */
 function arkylSiteUrl(): string {
-    return rtrim(getenv('APP_URL') ?: 'https://arkyl-galerie.vercel.app', '/');
+    return rtrim(getenv('APP_URL') ?: 'https://arkyl.site', '/');
 }
 
 /** Lien qui ouvre directement la bonne page des commandes (client, artiste ou admin). */

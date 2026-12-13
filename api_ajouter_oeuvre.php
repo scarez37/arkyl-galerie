@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/image_ref_helper.php';
 require_once __DIR__ . '/notify_helpers.php';   // abonnés prévenus des nouvelles œuvres
 
 try {
@@ -42,8 +43,11 @@ try {
     $dimBrut    = !empty($data['dimensions']) ? $data['dimensions'] : (!empty($data['dimension']) ? $data['dimension'] : 'Non spécifiées');
     $dimensions = is_array($dimBrut) ? json_encode($dimBrut) : $dimBrut;
 
+    // Une adresse /api_image.php (photo d'une œuvre existante) est remplacée par la vraie photo
+    $imageUrlFinal = (string) arkylResolveImageRefs($db, $imageUrlFinal);
+
     // Gérer les photos multiples
-    $photos = !empty($data['photos']) ? (is_array($data['photos']) ? json_encode($data['photos']) : $data['photos']) : '[]';
+    $photos = !empty($data['photos']) ? (is_array($data['photos']) ? json_encode(arkylResolveImageRefs($db, $data['photos'])) : $data['photos']) : '[]';
 
     // 🛡️ Garde-fous : nombre et poids des images (le site les réduit déjà avant l'envoi)
     $photosList = json_decode($photos, true);

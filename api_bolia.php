@@ -9,6 +9,7 @@
 // ===================================================================
 require_once __DIR__ . '/auth_helper.php';
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/image_ref_helper.php';
 
 header('Cache-Control: no-store');
 
@@ -85,6 +86,8 @@ try {
             $artist = $artist ?: (string) $art['artist_name'];
             $image  = $image  ?: (string) $art['image_url'];
         }
+        // Photo choisie dans la liste du site (adresse /api_image.php) : on garde la vraie photo
+        $image = (string) arkylResolveImageRefs($db, $image);
         if ($image === '' || (strpos($image, 'https://') !== 0 && strpos($image, 'data:image/') !== 0)) {
             arkylJsonError(400, 'Image manquante ou invalide.');
         }

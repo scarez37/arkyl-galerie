@@ -1944,7 +1944,7 @@ function safeUrl(value) {
                 artists.forEach(artistName => {
                     const artist = artistsData[artistName] || {};
                     html += `
-                        <div style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; display: flex; align-items: center; gap: 15px; transition: all 0.3s ease; cursor: pointer; border: 1px solid rgba(255,255,255,0.1);" onmouseover="this.style.background='rgba(255,255,255,0.08)'" onmouseout="this.style.background='rgba(255,255,255,0.05)'" onclick="switchAdminTab('artists'); setTimeout(() => document.querySelector('[data-artist-name=\\'${escapeHtml(artistName)}\\']')?.scrollIntoView({behavior: 'smooth', block: 'center'}), 300);">
+                        <div style="background: rgba(255,255,255,0.05); border-radius: 12px; padding: 15px; display: flex; align-items: center; gap: 15px; transition: all 0.3s ease; cursor: pointer; border: 1px solid rgba(255,255,255,0.1);" onmouseover="this.style.background='rgba(255,255,255,0.08)'" onmouseout="this.style.background='rgba(255,255,255,0.05)'" onclick="switchAdminTab('artists'); setTimeout(() => [...document.querySelectorAll('[data-artist-name]')].find(e => e.dataset.artistName === '${escapeJsAttr(artistName)}')?.scrollIntoView({behavior: 'smooth', block: 'center'}), 300);">
                             <div style="width: 60px; height: 60px; border-radius: 50%; background: ${artist.avatarGradient || 'linear-gradient(135deg, #667eea, #764ba2)'}; display: flex; align-items: center; justify-content: center; font-size: 28px;">
                                 ${escapeHtml(artist.avatar) || '👤'}
                             </div>
@@ -7218,9 +7218,11 @@ function safeUrl(value) {
             
             setTimeout(() => {
                 const allProducts = getProducts();
-                const product = allProducts.find(p => p.id === productId);
+                const product = allProducts.find(p => String(p.id) === String(productId));
                 if (!product) {
+                    // Pas dans le cache local (cas normal d'un visiteur) : on charge l'œuvre depuis le serveur
                     hideLoading();
+                    viewProductDetailFromAPI(productId);
                     return;
                 }
 
@@ -7522,7 +7524,7 @@ function safeUrl(value) {
                     profileImage: isImageUrl ? serverAvatar : (artist ? artist.profileImage : null),
                     avatar: isImageUrl ? null : (serverAvatar || (artist ? artist.avatar : '👨🏿‍🎨')),
                     specialty: serverArtistProfile.specialty || (artist ? artist.specialty : null) || (artistWorks[0] ? artistWorks[0].category : 'Artiste'),
-                    bio: serverArtistProfile.bio || (artist ? artist.bio : null) || `Artiste spécialisé en ${artistWorks[0] ? artistWorks[0].category : 'art'}`,
+                    bio: serverArtistProfile.bio || (artist ? artist.bio : null) || `Artiste spécialisé en ${(artistWorks[0] && artistWorks[0].category) || 'art'}`,
                     country: serverArtistProfile.country || (artist ? artist.country : null),
                     website: serverArtistProfile.website || (artist ? artist.website : null),
                     followers: artist ? artist.followers : 0,
@@ -8270,7 +8272,7 @@ function safeUrl(value) {
                 ? `<video src="${escapeHtml(post.media_url)}" poster="${escapeHtml(videoPoster)}" preload="none" style="width:100%;display:block;border-radius:16px 16px 0 0;max-height:340px;object-fit:cover;" controls muted playsinline></video>`
                 : `<img loading="lazy" src="${escapeHtml(postPhotos[0])}" alt="Post"
                         style="width:100%;display:block;border-radius:16px 16px 0 0;"
-                        onerror="this.parentElement.innerHTML='<div style=\'min-height:160px;display:flex;align-items:center;justify-content:center;font-size:60px;background:rgba(255,255,255,0.06);border-radius:16px 16px 0 0;\'>🎨</div>'">`;
+                        onerror="this.parentElement.innerHTML='<div style=&quot;min-height:160px;display:flex;align-items:center;justify-content:center;font-size:60px;background:rgba(255,255,255,0.06);border-radius:16px 16px 0 0;&quot;>🎨</div>'">`;
 
             return `
             <div style="break-inside:avoid;margin-bottom:14px;background:rgba(212,175,55,0.06);border-radius:16px;border:1.5px solid rgba(212,175,55,0.2);overflow:hidden;transition:transform 0.2s,box-shadow 0.2s;cursor:pointer;"
@@ -9119,7 +9121,7 @@ function safeUrl(value) {
                     work.image_url && work.image_url !== 'undefined'
                         ? `<div style="flex:1;min-width:0;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:rgba(255,255,255,0.06);">
                                <img src="${escapeHtml(work.image_url)}" alt="${escapeHtml(work.title)}" style="width:100%;height:100%;object-fit:cover;"
-                                   onerror="this.parentElement.innerHTML='<div style=\"width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:24px;\">🎨</div>'">
+                                   onerror="this.parentElement.innerHTML='<div style=&quot;width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:24px;&quot;>🎨</div>'">
                            </div>`
                         : `<div style="flex:1;min-width:0;aspect-ratio:1/1;border-radius:10px;background:rgba(255,255,255,0.06);display:flex;align-items:center;justify-content:center;font-size:24px;">🎨</div>`
                 ).join('');
@@ -10352,13 +10354,15 @@ function safeUrl(value) {
             document.querySelectorAll('.page-section').forEach(s => s.classList.remove('active'));
             document.querySelectorAll('#artistNav .nav-link').forEach(l => l.classList.remove('active'));
 
+            // « orders » (cloche, bouton « Voir toutes mes commandes ») = onglet Ventes
+            if (section === 'orders') section = 'sales';
             const map = { dashboard:'dashboardSection', artworks:'artworksSection', sales:'salesSection', gallery:'artistGallerySection' };
             const navMap = { dashboard:'artNavDashboard', artworks:'artNavArtworks', sales:'artNavSales', gallery:'artNavGallery' };
 
-            if (map[section]) {
-                document.getElementById(map[section]).classList.add('active');
-                document.getElementById(navMap[section]).classList.add('active');
-            }
+            // Section inconnue ou absente : retour au tableau de bord plutôt qu'un écran vide
+            if (!map[section] || !document.getElementById(map[section])) section = 'dashboard';
+            document.getElementById(map[section])?.classList.add('active');
+            document.getElementById(navMap[section])?.classList.add('active');
 
             if (section === 'dashboard') updateDashboard();
             if (section === 'artworks')  renderArtworks();

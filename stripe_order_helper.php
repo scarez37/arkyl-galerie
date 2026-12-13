@@ -35,6 +35,12 @@ function arkylCreateOrderFromSession(PDO $db, $session): array {
     $artist_payout     = floatval($meta->artist_payout ?? 0);     // part artiste (65 %)
     $payment_method    = 'Carte bancaire (Stripe)';
 
+    // Ne jamais créer de commande pour une session non payée (paiement différé, échoué…)
+    if (($session->payment_status ?? '') !== 'paid') {
+        error_log('ARKYL commande — session ' . ($session->id ?? '?') . ' non payée (' . ($session->payment_status ?? '?') . ')');
+        return ['status' => 'skipped', 'order_id' => null, 'order_number' => $order_id, 'reason' => 'not_paid'];
+    }
+
     if ($order_id === '' || $user_id === '') {
         error_log('ARKYL commande — order_id ou user_id manquant, session ' . ($session->id ?? '?'));
         return ['status' => 'skipped', 'order_id' => null, 'order_number' => $order_id, 'reason' => 'metadata_incomplete'];

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v12';
+const CACHE_NAME = 'arkyl-v13';
 // Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',
@@ -22,7 +22,6 @@ const NETWORK_FIRST = [
   '/',
   '/index.html',
   '/app.js',
-  '/auth.js',
   '/api-client.js',
   '/pwa-install.js',
   '/arkyl-favoris-panier-db.js'

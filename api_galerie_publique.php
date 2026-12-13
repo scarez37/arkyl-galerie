@@ -9,6 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 // Utiliser la configuration centralisée
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/image_ref_helper.php';
 
 // 🔍 Log de débogage
 
@@ -19,15 +20,33 @@ try {
     if (isset($_GET['artwork_id']) && !empty($_GET['artwork_id'])) {
         // ===== MODE : UNE SEULE ŒUVRE =====
         $artworkId = intval($_GET['artwork_id']);
-        
-        $stmt = $db->prepare("SELECT id, title, price, category, technique, technique_custom,
-                                     width, height, depth, dimensions, description,
-                                     artist_id, artist_name, artist_country,
-                                     badge, status, image_url, photos, created_at, weight_g,
-                                     COALESCE(is_sold, FALSE) AS is_sold
-                              FROM artworks WHERE id = :id LIMIT 1");
-        $stmt->execute([':id' => $artworkId]);
-        $oeuvre = $stmt->fetch(PDO::FETCH_ASSOC);
+        // ?light=1 (fiche d'une œuvre) : les photos base64 deviennent des adresses /api_image.php,
+        // téléchargées une à une par le navigateur. Sans light (modification d'une œuvre) : tout le texte.
+        $refs = isset($_GET['light']) && $_GET['light'] === '1';
+        $oneSql = function ($imageCol, $photosCol) {
+            return "SELECT id, title, price, category, technique, technique_custom,
+                           width, height, depth, dimensions, description,
+                           artist_id, artist_name, artist_country,
+                           badge, status, $imageCol AS image_url, $photosCol AS photos, created_at, weight_g,
+                           COALESCE(is_sold, FALSE) AS is_sold
+                    FROM artworks WHERE id = :id LIMIT 1";
+        };
+        $oeuvre = null;
+        if ($refs) {
+            try {
+                $stmt = $db->prepare($oneSql(ARKYL_SQL_IMAGE_URL_LIGHT, ARKYL_SQL_PHOTOS_LIGHT));
+                $stmt->execute([':id' => $artworkId]);
+                $oeuvre = $stmt->fetch(PDO::FETCH_ASSOC);
+            } catch (PDOException $e) {
+                error_log('ARKYL galerie — fiche légère impossible (œuvre ' . $artworkId . ') : ' . $e->getMessage());
+                $refs = false;
+            }
+        }
+        if (!$refs) {
+            $stmt = $db->prepare($oneSql('image_url', 'photos'));
+            $stmt->execute([':id' => $artworkId]);
+            $oeuvre = $stmt->fetch(PDO::FETCH_ASSOC);
+        }
         
         if (!$oeuvre) {
             echo json_encode([
@@ -38,7 +57,7 @@ try {
         }
         
         // Formater les données
-        $formatted = formatArtwork($oeuvre);
+        $formatted = formatArtwork($oeuvre, true, $refs);
         
         echo json_encode([
             'success' => true,
@@ -77,12 +96,18 @@ try {
         $offset = max(0, $offset); // Minimum 0
         // ====================================================
 
-        // Colonnes strictement nécessaires — pas de SELECT * pour éviter les données lourdes inutiles
-        $cols = "id, title, price, category, technique, technique_custom,
+        // Colonnes strictement nécessaires — pas de SELECT * pour éviter les données lourdes inutiles.
+        // En mode liste, les photos base64 ne quittent pas la base : seule leur empreinte est lue,
+        // et la réponse contient des adresses /api_image.php (quelques dizaines d'octets par photo).
+        $refs = !$full;
+        $colsFor = function ($imageCol, $photosCol) {
+            return "id, title, price, category, technique, technique_custom,
                  width, height, depth, dimensions, description,
                  artist_id, artist_name, artist_country, city, country,
-                 badge, status, image_url, photos, created_at, weight_g,
+                 badge, status, $imageCol AS image_url, $photosCol AS photos, created_at, weight_g,
                  COALESCE(is_sold, FALSE) AS is_sold";
+        };
+        $cols = $refs ? $colsFor(ARKYL_SQL_IMAGE_URL_LIGHT, ARKYL_SQL_PHOTOS_LIGHT) : $colsFor('image_url', 'photos');
 
         if ($isAdmin) {
             $sql = "SELECT $cols FROM artworks WHERE 1=1";
@@ -116,23 +141,43 @@ try {
         }
         
         $sql .= " ORDER BY id DESC LIMIT :limit OFFSET :offset";
-        
-        $stmt = $db->prepare($sql);
-        
-        // Lier les paramètres de pagination
-        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
-        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
-        
-        // Lier les autres paramètres si présents
-        foreach ($params as $key => $value) {
-            $stmt->bindValue($key, $value);
+
+        $runList = function ($sql) use ($db, $limit, $offset, $params) {
+            $stmt = $db->prepare($sql);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+            foreach ($params as $key => $value) {
+                $stmt->bindValue($key, $value);
+            }
+            $stmt->execute();
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        };
+        try {
+            $oeuvres = $runList($sql);
+        } catch (PDOException $e) {
+            if (!$refs) {
+                throw $e;
+            }
+            // Un tableau de photos illisible par la base : on relit la liste sans les photos base64,
+            // puis les photos œuvre par œuvre (une ligne abîmée ne garde que sa photo principale).
+            error_log('ARKYL galerie — liste légère impossible : ' . $e->getMessage());
+            $oeuvres = $runList(str_replace($cols, $colsFor(ARKYL_SQL_IMAGE_URL_LIGHT, ARKYL_SQL_PHOTOS_SAFE), $sql));
+            $onePhotos = $db->prepare('SELECT ' . ARKYL_SQL_PHOTOS_LIGHT . ' AS photos FROM artworks WHERE id = :id');
+            foreach ($oeuvres as $k => $o) {
+                if ($o['photos'] !== null) {
+                    continue;
+                }
+                try {
+                    $onePhotos->execute([':id' => $o['id']]);
+                    $oeuvres[$k]['photos'] = $onePhotos->fetchColumn();
+                } catch (PDOException $e2) {
+                    error_log('ARKYL galerie — photos illisibles (œuvre ' . $o['id'] . ')');
+                }
+            }
         }
-        
-        $stmt->execute();
-        $oeuvres = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        
+
         // Formater chaque œuvre
-        $formatted = array_map(function ($o) use ($full) { return formatArtwork($o, $full); }, $oeuvres);
+        $formatted = array_map(function ($o) use ($full, $refs) { return formatArtwork($o, $full, $refs); }, $oeuvres);
         
         // Compter le nombre total d'œuvres (pour savoir s'il reste des données)
         // Reconstruire la requête COUNT avec les mêmes conditions
@@ -199,7 +244,9 @@ try {
 }
 
 // Fonction de formatage des œuvres
-function formatArtwork($oeuvre, $full = true) {
+//   $full : toutes les photos (sinon : couverture + photos « adresse » seulement)
+//   $refs : les photos ont été lues en version légère (data:<empreinte>) → adresses /api_image.php
+function formatArtwork($oeuvre, $full = true, $refs = false) {
     // Gérer les dimensions
     $dimensions = null;
     if (!empty($oeuvre['width']) || !empty($oeuvre['height']) || !empty($oeuvre['depth'])) {
@@ -213,29 +260,23 @@ function formatArtwork($oeuvre, $full = true) {
         $dimensions = $oeuvre['dimensions'];
     }
     
-    // Gérer les photos — retourner TOUTES les photos pour le carrousel front
-    $allPhotos = [];
-    if (!empty($oeuvre['photos'])) {
-        $decoded = json_decode($oeuvre['photos'], true);
-        if (is_array($decoded) && !empty($decoded)) {
-            $allPhotos = $decoded;
-        } else {
-            $allPhotos = [$oeuvre['photos']]; // Fallback URL brute
-        }
-    }
-    // Ajouter image_url en tête si absente du tableau
-    if (!empty($oeuvre['image_url']) && !in_array($oeuvre['image_url'], $allPhotos)) {
-        array_unshift($allPhotos, $oeuvre['image_url']);
-    }
-    // Nettoyer les entrées vides
-    $allPhotos = array_values(array_filter($allPhotos));
+    // Photos : la principale d'abord, puis les autres (sans doublon, sans valeur vide ni « [] »)
+    $allPhotos = arkylArtworkPhotoList($oeuvre['image_url'] ?? null, $oeuvre['photos'] ?? null);
     $photosCount = count($allPhotos);
-    if (!$full) {
-        // Mode liste : on garde la couverture et les photos « adresse » (courtes), mais pas les
-        // autres photos base64 (chacune pèse des centaines de Ko).
+    if ($refs) {
+        // Chaque photo base64 devient une adresse courte, chargée à part par le navigateur
+        $artId = intval($oeuvre['id'] ?? 0);
+        foreach ($allPhotos as $i => $ph) {
+            if (arkylIsDataPhoto($ph)) {
+                $allPhotos[$i] = arkylImageRefUrl($artId, $i, $ph);
+            }
+        }
+    } elseif (!$full) {
+        // Lecture complète de secours en mode liste : couverture + photos « adresse » seulement
+        // (chaque autre photo base64 pèse des centaines de Ko).
         $light = [];
         foreach ($allPhotos as $i => $ph) {
-            if ($i === 0 || !is_string($ph) || strncmp($ph, 'data:', 5) !== 0) {
+            if ($i === 0 || !arkylIsDataPhoto($ph)) {
                 $light[] = $ph;
             }
         }

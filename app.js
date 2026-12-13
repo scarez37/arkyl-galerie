@@ -443,6 +443,18 @@ function safeUrl(value) {
                 .product-card .lazy-img.lazy-loaded {
                     opacity: 1;
                 }
+                /* Les cartes arrivent l'une après l'autre (titre et prix tout de suite, photo dès qu'elle est là) */
+                @keyframes carte-arrivee {
+                    from { opacity: 0; transform: translateY(10px); }
+                    to   { transform: none; }   /* opacité finale : celle de la carte (œuvre vendue = 0,8) */
+                }
+                .product-card.carte-arrivee {
+                    animation: carte-arrivee 0.4s ease both;
+                    animation-delay: var(--arrivee, 0ms);
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .product-card.carte-arrivee { animation: none; }
+                }
 
                 /* ===== BULLES DE TÉLÉCHARGEMENT ===== */
                 @keyframes bubble-rise {
@@ -550,9 +562,9 @@ function safeUrl(value) {
                 const lastRender = lastRenderTime[pageId] || 0;
                 if (now - lastRender > 30000) {
                     if (pageId === 'homePage') {
-                        if (typeof afficherOeuvresFiltrees === 'function' && window.toutesLesOeuvres?.length > 0) {
-                            afficherOeuvresFiltrees();
-                        } else if (typeof chargerLaVraieGalerie === 'function') {
+                        // Galerie déjà affichée : on n'y touche pas (la redessiner toutes les 30 s
+                        // ramenait la page en haut et rechargeait les images). Vide : on réessaie.
+                        if (!(window.toutesLesOeuvres?.length > 0) && typeof chargerLaVraieGalerie === 'function') {
                             chargerLaVraieGalerie();
                         }
                     } else if (pageId === 'favoritesPage' && typeof renderFavorites === 'function') {
@@ -5292,7 +5304,7 @@ function safeUrl(value) {
                 }
 
                 // ✅ Invalider le cache galerie pour forcer le rechargement depuis le serveur
-                try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
+                try { localStorage.removeItem('arkyl_galerie_v4'); } catch(e) {}
                 window.toutesLesOeuvres = [];
 
                 // ✅ Marquer les œuvres achetées comme vendues (supprime de la galerie)
@@ -5364,7 +5376,7 @@ function safeUrl(value) {
                 if (order.panier_cle && window._livChoix) { delete window._livChoix[order.panier_cle]; _livSauver(); }
 
                 // ✅ FIX : invalider le cache galerie pour forcer rechargement depuis le serveur
-                try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
+                try { localStorage.removeItem('arkyl_galerie_v4'); } catch(e) {}
                 window.toutesLesOeuvres = [];
                 window._galerieEnCours = false;
 
@@ -10930,7 +10942,8 @@ function safeUrl(value) {
                                 const full = Array.isArray(j.data.photos) ? j.data.photos.filter(Boolean) : [];
                                 if (full.length) {
                                     // photos ajoutées entre-temps sur cet appareil : conservées à la suite
-                                    currentPhotosData = [...full, ...currentPhotosData.filter(p => !full.includes(p))];
+                                    // (les adresses /api_image.php de la liste désignent les photos déjà reçues ici)
+                                    currentPhotosData = [...full, ...currentPhotosData.filter(p => !full.includes(p) && !/\/api_image\.php\?/.test(String(p)))];
                                     updatePhotosPreview();
                                 }
                                 if (weightEl && j.data.weight_g && !weightEl.value) weightEl.value = j.data.weight_g;
@@ -11161,7 +11174,7 @@ function safeUrl(value) {
             setTimeout(() => loadArtistArtworksFromServer(), 1500);
 
             // Invalider le cache galerie pour que la nouvelle œuvre apparaisse
-            try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
+            try { localStorage.removeItem('arkyl_galerie_v4'); } catch(e) {}
             window.toutesLesOeuvres = [];
             window._galerieEnCours = false;
 
@@ -11233,7 +11246,7 @@ function safeUrl(value) {
                 db.deleteArtwork(id);
 
                 // ✅ FIX : invalider le cache galerie
-                try { localStorage.removeItem('arkyl_galerie_v3'); } catch(e) {}
+                try { localStorage.removeItem('arkyl_galerie_v4'); } catch(e) {}
                 window.toutesLesOeuvres = [];
                 window._galerieEnCours = false;
 
@@ -12532,7 +12545,7 @@ function safeUrl(value) {
             // 2. Invalider le cache galerie localStorage AVANT tout rechargement
             //    → chargerLaVraieGalerie ne pourra pas réafficher le cache périmé
             try {
-                localStorage.removeItem('arkyl_galerie_v3');
+                localStorage.removeItem('arkyl_galerie_v4');
                 console.log('🗑️ Cache galerie invalidé — œuvres vendues exclues');
             } catch(e) {}
 
@@ -12661,7 +12674,8 @@ function safeUrl(value) {
         
         try {
             // Charger les détails depuis l'API
-            const response = await fetch(`/api_galerie_publique.php?artwork_id=${artworkId}`);
+            // light=1 : les photos arrivent comme de vraies images (une à une), pas dans la réponse
+            const response = await fetch(`/api_galerie_publique.php?artwork_id=${encodeURIComponent(artworkId)}&light=1`);
             const result = await response.json();
             
             if (!result.success || !result.data) {
@@ -12867,6 +12881,28 @@ function safeUrl(value) {
     // Stockage global des œuvres
     window.toutesLesOeuvres = [];
 
+    // File des photos des cartes, dans l'ordre d'affichage : 2 téléchargements à la fois,
+    // 1 seul sur une connexion lente (la première photo arrive alors deux fois plus vite)
+    const _fileImagesGalerie = { enCours: 0, attente: [] };
+    function _maxImagesGalerie() {
+        const c = navigator.connection;
+        return c && (c.saveData || /(^|-)(2g|3g)$/.test(c.effectiveType || '')) ? 1 : 2;
+    }
+    function _imageSuivanteGalerie() {
+        const f = _fileImagesGalerie;
+        while (f.enCours < _maxImagesGalerie() && f.attente.length) {
+            const t = f.attente.shift();
+            if (!t.img.isConnected) continue;          // carte retirée entre-temps (filtre, nouvelle page)
+            f.enCours++;
+            let fini = false;
+            const suite = () => { if (fini) return; fini = true; f.enCours--; _imageSuivanteGalerie(); };
+            t.img.onload  = () => { t.ok();    suite(); };
+            t.img.onerror = () => { t.echec(); suite(); };
+            t.img.src = t.src;
+            setTimeout(suite, 12000);                   // une photo très lente ne bloque pas les suivantes
+        }
+    }
+
     window.afficherOeuvresFiltrees = function() {
         const grille = document.getElementById('productsContainer');
         if (!grille) return;
@@ -12909,7 +12945,11 @@ function safeUrl(value) {
             grille.innerHTML = "<p style=\"text-align:center;width:100%;opacity:0.7;padding:40px;\">Aucune œuvre dans cette catégorie.</p>";
             return;
         }
+        // Des œuvres sont à l'écran : le message « La galerie se prépare / ne répond pas » n'a plus lieu d'être
+        const attente = document.getElementById('galerieAttente');
+        if (attente) attente.remove();
         const PAGE_SIZE=16; let currentPage=0;
+        window._cartesDejaVues = window._cartesDejaVues || new Set();
 
         /* ── Observateur unique réutilisé pour toute la session ── */
         if (!window._lazyImgObserver) {
@@ -12929,18 +12969,23 @@ function safeUrl(value) {
                         return;
                     }
 
-                    /* Démarrer le téléchargement */
-                    img.src = dataSrc;
-                    img.onload = () => {
-                        img.classList.add('lazy-loaded');
-                        const bbl = card.querySelector('.img-bubble-loader');
-                        if (bbl) { bbl.style.transition = 'opacity 0.3s'; bbl.style.opacity = '0'; setTimeout(() => bbl.remove(), 300); }
-                    };
-                    img.onerror = () => {
-                        img.style.minHeight = '80px';
-                        const bbl = card.querySelector('.img-bubble-loader');
-                        if (bbl) bbl.remove();
-                    };
+                    /* Téléchargement dans l'ordre de la page, une ou deux photos à la fois : sur une connexion
+                       lente, chaque photo s'affiche dès qu'elle est arrivée, au lieu que toutes se
+                       partagent le réseau et apparaissent ensemble bien plus tard. */
+                    _fileImagesGalerie.attente.push({
+                        img, src: dataSrc,
+                        ok: () => {
+                            img.classList.add('lazy-loaded');
+                            const bbl = card.querySelector('.img-bubble-loader');
+                            if (bbl) { bbl.style.transition = 'opacity 0.3s'; bbl.style.opacity = '0'; setTimeout(() => bbl.remove(), 300); }
+                        },
+                        echec: () => {
+                            img.style.minHeight = '80px';
+                            const bbl = card.querySelector('.img-bubble-loader');
+                            if (bbl) bbl.remove();
+                        }
+                    });
+                    _imageSuivanteGalerie();
                 });
             }, { rootMargin: '180px' });
         }
@@ -12948,7 +12993,7 @@ function safeUrl(value) {
         function renderPage(page) {
             const debut = page * PAGE_SIZE, lot = oeuvres.slice(debut, debut + PAGE_SIZE);
             if (!lot.length) return;
-            const fragment = lot.map(oeuvre => {
+            const fragment = lot.map((oeuvre, rang) => {
                 const photos = (oeuvre.photos && Array.isArray(oeuvre.photos) && oeuvre.photos.length > 0) ? oeuvre.photos : [oeuvre.image_url || ''];
                 const imgSrc = photos[0] || '';
                 const isSold = oeuvre.is_sold || oeuvre.badge === 'Vendu';
@@ -12978,7 +13023,10 @@ function safeUrl(value) {
                         style="display:none;position:absolute;right:6px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,0.5);border:none;border-radius:50%;width:28px;height:28px;align-items:center;justify-content:center;cursor:pointer;color:white;font-size:16px;line-height:1;z-index:5;">&#8250;</button>
                     <div id="card-indicator-${cardId}" style="position:absolute;bottom:4px;right:8px;background:rgba(0,0,0,0.5);color:white;font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;z-index:5;">1/${photos.length}</div>
                     <div style="position:absolute;bottom:4px;left:50%;transform:translateX(-50%);display:flex;gap:3px;z-index:4;">${photos.map((_,i)=>`<div id="card-dot-${cardId}-${i}" style="width:5px;height:5px;border-radius:50%;background:${i===0?'rgba(255,255,255,0.9)':'rgba(255,255,255,0.35)'};transition:background 0.2s;"></div>`).join('')}</div>` : '';
-                return `<div class="product-card" style="${soldStyle}"
+                // Apparition une à une, seulement la première fois (pas à chaque « J'aime » ni retour sur la page)
+                const premiereFois = !window._cartesDejaVues.has(cardId);
+                window._cartesDejaVues.add(cardId);
+                return `<div class="product-card${premiereFois ? ' carte-arrivee' : ''}" style="${soldStyle}${premiereFois ? `--arrivee:${Math.min(rang, 11) * 45}ms;` : ''}"
                     onclick="viewProductDetailFromAPI(${oeuvre.id})"
                     ${hasMultiple ? `onmouseenter="showCardNavButtons(${cardId})" onmouseleave="hideCardNavButtons(${cardId})"` : ''}>
                     <div class="product-image" style="position:relative;overflow:hidden;">
@@ -13045,8 +13093,10 @@ function safeUrl(value) {
 
     // ==================== CHARGEMENT PROGRESSIF DE LA GALERIE ====================
 
-    const _GALERIE_CACHE_KEY = 'arkyl_galerie_v3';           // même nom et même durée dans index.html (réveil du serveur)
+    const _GALERIE_CACHE_KEY = 'arkyl_galerie_v4';           // même nom et même durée dans index.html (réveil du serveur)
     const _GALERIE_CACHE_TTL = 4 * 60 * 1000; // 4 minutes : fraîcheur acceptable
+    // L'ancienne mémoire (v3) contenait les photos elles-mêmes (plusieurs Mo) : on libère la place
+    try { localStorage.removeItem('arkyl_galerie_v3'); } catch (e) {}
 
     /* ── Lecture cache ── */
     function _lireCache() {
@@ -13255,6 +13305,7 @@ function safeUrl(value) {
                 } catch (e) {
                     essai++;
                     console.warn(`⏳ Galerie : pas encore de réponse du serveur (essai ${essai})`, e && e.message);
+                    if (_galerieAfficheDesOeuvres(grille)) { _messageAttenteGalerie(grille, null); return null; }
                     if (navigator.onLine === false) { _messageAttenteGalerie(grille, 'horsligne'); return null; }
                     if (Date.now() - debut > 3 * 60 * 1000) { _messageAttenteGalerie(grille, 'echec'); return null; }
                     await new Promise(r => setTimeout(r, Math.min(2000 * essai, 8000)));
@@ -13266,9 +13317,14 @@ function safeUrl(value) {
     }
 
     // ms : temps d'attente écoulé | null : terminé | 'echec' | 'horsligne'
+    function _galerieAfficheDesOeuvres(grille) {
+        return !!(grille && grille.querySelector('.product-card:not(.skeleton-card)'));
+    }
+
     function _messageAttenteGalerie(grille, ms) {
         let el = document.getElementById('galerieAttente');
-        if (ms === null || (typeof ms === 'number' && ms < 4000)) { if (el) el.remove(); return; }
+        // Des œuvres sont déjà à l'écran (mémoire de l'appareil, autre chargement) : aucun message
+        if (ms === null || (typeof ms === 'number' && ms < 4000) || _galerieAfficheDesOeuvres(grille)) { if (el) el.remove(); return; }
         if (!grille || !grille.parentNode) return;
         if (!el) {
             el = document.createElement('div');

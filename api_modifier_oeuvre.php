@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(200); exit; }
 
 require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/image_ref_helper.php';
 
 try {
     $db = getDatabase();
@@ -36,6 +37,11 @@ try {
     if (!arkylIsAdmin($authM) && !arkylOwnsId($authM, $artist_id)) {
         throw new Exception("Accès refusé : cette œuvre n'est pas la vôtre.");
     }
+
+    // Les photos déjà enregistrées reviennent du site sous forme d'adresse /api_image.php :
+    // on remet la vraie photo à leur place (sinon l'œuvre pointerait vers elle-même).
+    $photos    = arkylResolveImageRefs($db, $photos);
+    $image_url = arkylResolveImageRefs($db, $image_url);
 
     // 🛡️ Garde-fous : nombre et poids des images (le site les réduit déjà avant l'envoi)
     if (is_array($photos)) {

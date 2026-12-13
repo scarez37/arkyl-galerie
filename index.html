@@ -81,7 +81,7 @@
     <script>
         (function () {
             try {
-                var c = JSON.parse(localStorage.getItem('arkyl_galerie_v3') || 'null');
+                var c = JSON.parse(localStorage.getItem('arkyl_galerie_v4') || 'null');
                 if (c && c.ts && Date.now() - c.ts < 4 * 60 * 1000) return;   // galerie récente déjà en mémoire
             } catch (e) { /* mémoire indisponible : on charge */ }
             if (!window.fetch) return;

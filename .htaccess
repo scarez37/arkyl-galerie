@@ -21,3 +21,21 @@ DirectoryIndex index.php index.html
     Require all denied
 </FilesMatch>
 RedirectMatch 404 "(?i)^/(\.git|vendor|supabase|scripts|docs|node_modules)(/|$)"
+
+# 4) Une seule adresse pour les visiteurs : https://arkyl.site
+#    Les pages ouvertes sur l'adresse technique de Render (…onrender.com) sont renvoyées vers
+#    arkyl.site, sinon on se retrouve avec « deux sites » (connexion, panier, favoris et
+#    mémoire du navigateur sont propres à chaque adresse).
+#    L'API (.php) n'est PAS concernée : arkyl.site la fait passer par Render (vercel.json),
+#    et Stripe, les notifications, etc. continuent de l'appeler ici.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} \.onrender\.com(:\d+)?$ [NC]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteCond %{REQUEST_URI} !\.php$ [NC]
+    RewriteRule ^ https://arkyl.site%{REQUEST_URI} [R=302,L]
+    # Page d'accueil servie par index.php (« / », retour de paiement…) : même renvoi
+    RewriteCond %{HTTP_HOST} \.onrender\.com(:\d+)?$ [NC]
+    RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$
+    RewriteRule ^index\.php$ https://arkyl.site/ [R=302,L]
+</IfModule>

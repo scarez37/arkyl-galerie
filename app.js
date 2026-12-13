@@ -104,8 +104,29 @@ function safeUrl(value) {
                 const raw = atob((b64u + '='.repeat((4 - b64u.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
                 return Uint8Array.from(raw, c => c.charCodeAt(0));
             }
+            // Le serveur (offre gratuite) s'endort après 15 min sans visite et met jusqu'à une minute
+            // à repartir : pendant ce temps, on reçoit une page d'attente (HTML) au lieu de données.
+            // On patiente (jusqu'à 90 s) au lieu d'afficher une erreur technique incompréhensible.
+            async function appel(url, opts) {
+                const debut = Date.now();
+                let prevenu = false, essai = 0;
+                for (;;) {
+                    try {
+                        const r = await fetch(url, opts);
+                        const texte = await r.text();
+                        let d = null;
+                        try { d = JSON.parse(texte); } catch (e) { /* page d'attente, pas des données */ }
+                        if (d && typeof d === 'object') return d;
+                    } catch (e) { /* réseau coupé ou serveur injoignable */ }
+                    if (navigator.onLine === false) throw new Error('pas de connexion internet');
+                    if (Date.now() - debut > 90000) throw new Error('le serveur ne répond pas pour le moment. Réessayez dans une minute');
+                    if (!prevenu) { prevenu = true; showToast('⏳ Le serveur se réveille (jusqu\'à une minute)… Merci de patienter.'); }
+                    essai++;
+                    await new Promise(res => setTimeout(res, Math.min(2000 * essai, 8000)));
+                }
+            }
             async function serverKey() {
-                const d = await (await fetch(API + '?action=public_key')).json();
+                const d = await appel(API + '?action=public_key');
                 if (!d.success || !d.key) throw new Error('clé du serveur indisponible');
                 return d.key;
             }
@@ -123,9 +144,8 @@ function safeUrl(value) {
                 return sub;
             }
             async function save(sub) {
-                const r = await fetch(API + '?action=subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) });
-                const d = await r.json().catch(() => null);
-                if (!d || !d.success) throw new Error((d && (d.error || d.message)) || 'enregistrement refusé');
+                const d = await appel(API + '?action=subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON() }) });
+                if (!d.success) throw new Error(d.error || d.message || 'enregistrement refusé');
             }
 
             /** « Activer » : autorisation du téléphone puis abonnement de cet appareil. */

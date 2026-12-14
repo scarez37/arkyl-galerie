@@ -904,23 +904,15 @@
         <div id="boliaSentinel" style="height: 1px;"></div>
     </div>
 
-    <!-- Visionneuse BOLIA -->
-    <div class="bolia-lightbox" id="boliaLightbox" hidden role="dialog" aria-modal="true" aria-label="Œuvre de la Galerie BOLIA">
-        <button type="button" class="bolia-lb-close" onclick="boliaCloseLightbox()" aria-label="Fermer">✕</button>
-        <button type="button" class="bolia-lb-nav bolia-lb-prev" onclick="boliaStep(-1)" aria-label="Précédente">‹</button>
-        <figure class="bolia-lb-figure">
-            <img id="boliaLbImg" alt="">
-            <figcaption class="bolia-lb-info">
-                <h2 id="boliaLbTitle"></h2>
-                <p class="bolia-lb-artist" id="boliaLbArtist"></p>
-                <p class="bolia-lb-desc" id="boliaLbDesc"></p>
-                <div class="bolia-lb-actions">
-                    <button type="button" class="bolia-btn bolia-btn-light" id="boliaLbVoir" hidden>Voir l'œuvre en galerie</button>
-                    <button type="button" class="bolia-btn bolia-btn-danger" id="boliaLbRemove" hidden>Retirer de BOLIA</button>
-                </div>
-            </figcaption>
-        </figure>
-        <button type="button" class="bolia-lb-nav bolia-lb-next" onclick="boliaStep(1)" aria-label="Suivante">›</button>
+    <!-- Vue détaillée BOLIA (façon Pinterest) : l'œuvre en grand, puis d'autres œuvres en rapport en dessous -->
+    <div class="bolia-detail" id="boliaLightbox" hidden role="dialog" aria-modal="true" aria-label="Œuvre de la Galerie BOLIA">
+        <button type="button" class="bolia-dt-btn bolia-dt-back" onclick="boliaDetailBack()" aria-label="Retour">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button type="button" class="bolia-dt-btn bolia-dt-close" id="boliaDtClose" onclick="boliaCloseLightbox()" aria-label="Fermer" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <div class="bolia-dt-scroll" id="boliaDtScroll"></div>
     </div>
 
     <!-- Outils admin : ajouter une œuvre à BOLIA -->

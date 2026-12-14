@@ -13400,6 +13400,16 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             const description = product.description || 'Aucune description disponible.';
             
             const container = document.getElementById('productDetailContainer');
+            // Prix en gras et lisible (même règle que style.css, appliquée ici aussi
+            // pour les navigateurs qui gardent l'ancien style.css en cache)
+            if (!document.getElementById('arkylPriceStyle')) {
+                const st = document.createElement('style');
+                st.id = 'arkylPriceStyle';
+                st.textContent = '.jm-price{font-family:\'Poppins\',\'Helvetica Neue\',Arial,sans-serif!important;'
+                    + 'font-weight:800!important;color:#f2c25c!important;-webkit-text-stroke:.8px currentColor;'
+                    + 'text-shadow:0 1px 0 rgba(110,52,14,.55),0 3px 14px rgba(90,40,10,.35);letter-spacing:.01em;}';
+                document.head.appendChild(st);
+            }
             container.innerHTML = `
                 <div class="jm-detail">
 

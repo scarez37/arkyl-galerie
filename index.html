@@ -56,9 +56,6 @@
             #arkylOuverture { transition: opacity .4s ease, visibility .4s; }
         }
     </style>
-    <script src="/api-client.js"></script>
-    <!-- Bouton « Installer l'application » : chargé tout de suite (petit fichier), sans attendre app.js -->
-    <script src="/pwa-install.js"></script>
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-v2.png">
     <link rel="manifest" href="/manifest.json">
     <link rel="preload" as="image" href="/images/arkyl-logo.png">
@@ -229,6 +226,11 @@
             el.addEventListener('click', fin);   // un toucher pour passer
         })();
     </script>
+    <!-- Chargés juste après l'ouverture (et plus dans <head>) : le téléphone peut afficher
+         l'animation sans attendre ces fichiers, donc l'écran de lancement d'Android reste moins longtemps. -->
+    <script src="/api-client.js"></script>
+    <!-- Bouton « Installer l'application » : chargé tout de suite (petit fichier), sans attendre app.js -->
+    <script src="/pwa-install.js"></script>
     <div id="intro-page">
         <div class="adinkra-background"></div>
         <img loading="lazy" src="/images/arkyl-logo.png" class="adinkra-symbol" alt="">

@@ -1,4 +1,9 @@
-const CACHE_NAME = 'arkyl-v15';
+const CACHE_NAME = 'arkyl-v16';
+// Logo de l'application : pour le changer sur les téléphones où ARKYL est déjà installée,
+// donner un NOUVEAU NOM aux fichiers d'icône (icon-192-v3.png…) et le mettre dans manifest.json.
+// Chrome relit le manifest (au plus une fois par jour, à l'ouverture de l'appli) et propose
+// lui-même la nouvelle icône : pas besoin de désinstaller. Un fichier qui garde le même nom
+// n'est jamais revérifié par Chrome.
 // Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',
@@ -21,6 +26,7 @@ const STATIC_ASSETS = [
 const NETWORK_FIRST = [
   '/',
   '/index.html',
+  '/manifest.json',   // toujours la version en ligne : Chrome y voit tout de suite un nouveau logo
   '/app.js',
   '/api-client.js',
   '/pwa-install.js',
@@ -58,8 +64,20 @@ self.addEventListener('activate', event => {
       )
     )
   );
+  // Chargement de la page lancé en même temps que le réveil du service worker
+  // (l'appli s'affiche plus vite, l'écran de lancement d'Android reste moins longtemps)
+  if (self.registration.navigationPreload) {
+    event.waitUntil(self.registration.navigationPreload.enable().catch(() => {}));
+  }
   self.clients.claim();
 });
+
+// Réponse réseau d'une ouverture de page : celle déjà lancée par le navigateur si elle existe
+function reseauPage(event) {
+  return Promise.resolve(event.preloadResponse)
+    .catch(() => undefined)
+    .then(r => r || fetch(event.request));
+}
 
 // Stratégie fetch
 self.addEventListener('fetch', event => {
@@ -71,7 +89,22 @@ self.addEventListener('fetch', event => {
   //    (/api_… seulement : /api-client.js est un fichier de l'appli, gardé pour l'ouverture hors ligne)
   if (url.pathname.startsWith('/api_') || url.pathname.includes('.php') ||
       url.hostname.includes('onrender.com') || url.hostname.includes('countriesnow')) {
-    event.respondWith(fetch(event.request));
+    event.respondWith(event.request.mode === 'navigate' ? reseauPage(event) : fetch(event.request));
+    return;
+  }
+
+  // 2a. Ouverture d'une page (l'appli, connexion.html…) → réseau d'abord, version gardée hors ligne
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      reseauPage(event).then(response => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() =>
+        caches.match(event.request, { ignoreSearch: true }).then(r => r || caches.match('/index.html')))
+    );
     return;
   }
 

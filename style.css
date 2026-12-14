@@ -3778,14 +3778,22 @@
             bottom: 30px;
             left: 50%;
             transform: translateX(-50%) translateY(100px);
-            background: rgba(255, 255, 255, 0.15);
-            backdrop-filter: blur(20px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            color: white;
-            padding: 16px 30px;
+            /* Fond sombre opaque : lisible sur tous les fonds (y compris le fond blanc de BOLIA) */
+            width: max-content;
+            max-width: calc(100vw - 32px);
+            box-sizing: border-box;
+            background: rgba(36, 28, 23, 0.95);
+            -webkit-backdrop-filter: blur(12px);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(212, 175, 55, 0.5);
+            color: #fff;
+            padding: 14px 22px;
             border-radius: 15px;
-            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-            z-index: 10000;
+            font-size: 15px;
+            line-height: 1.45;
+            text-align: center;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+            z-index: 10070;
             opacity: 0;
             transition: all 0.4s;
             pointer-events: none;   /* message d'information : ne bloque jamais les boutons en dessous */

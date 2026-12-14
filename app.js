@@ -15254,3 +15254,28 @@ function safeUrl(value) {
 
             return { render: render };
         })();
+
+        // ─── Garder le serveur éveillé pendant qu'on utilise le site ─────────────────
+        // Le serveur Render gratuit s'endort après 15 minutes sans appel, même si quelqu'un
+        // lit une page d'arkyl.site sans rien cliquer. Tant que la page est ouverte ET visible,
+        // on lui fait signe toutes les 10 minutes (api_ping.php : réponse vide, sans base de
+        // données). Onglet caché ou site fermé : plus aucun signe, le serveur peut s'endormir.
+        (function arkylGarderServeurEveille() {
+            var DELAI = 10 * 60 * 1000;
+            var dernier = 0;
+            function signe() {
+                if (document.visibilityState === 'hidden') return;
+                dernier = Date.now();
+                try {
+                    fetch((window.API_BASE || '') + '/api_ping.php', { cache: 'no-store', credentials: 'omit' })
+                        .catch(function () {});
+                } catch (e) {}
+            }
+            signe();                       // à l'ouverture : réveille le serveur au plus tôt
+            setInterval(function () {
+                if (Date.now() - dernier >= DELAI - 1000) signe();
+            }, 60 * 1000);
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible' && Date.now() - dernier >= DELAI) signe();
+            });
+        })();

@@ -11848,8 +11848,14 @@ function safeUrl(value) {
                 _items = (window.newsItems||[]).filter(function(n){ return n.isImage && n.icon; });
                 if (!_items.length) { sec.style.display='none'; return; }
                 sec.style.display = 'block';
-                var slides = _items.map(function(n){
-                    return '<div class="arkyl-banner-slide"><img src="'+n.icon+'" alt="'+escapeHtml(n.text)+'" loading="lazy" onerror="this.style.minHeight=\'120px\'">'
+                // Image entière (jamais rognée) sur un fond flouté de la même image ;
+                // un toucher ouvre l'actualité en grand (visionneuse plus bas)
+                var slides = _items.map(function(n, i){
+                    var src = escapeHtml(n.icon);
+                    return '<div class="arkyl-banner-slide" role="button" tabindex="0" aria-label="Voir l\'actualité en grand" onclick="window._bannerOpen('+i+')">'
+                        +'<div class="arkyl-banner-media"><img class="banner-bg" src="'+src+'" alt="" aria-hidden="true">'
+                        +'<img class="banner-img" src="'+src+'" alt="'+escapeHtml(n.text)+'" loading="lazy" onerror="this.style.minHeight=\'120px\'"></div>'
+                        +'<span class="arkyl-banner-zoom">\u2922 Voir en grand</span>'
                         +'<div class="arkyl-banner-caption"><span class="banner-tag">Actualité</span>'
                         +'<div class="banner-title">'+escapeHtml(n.text)+'</div></div></div>';
                 }).join('');
@@ -11876,6 +11882,23 @@ function safeUrl(value) {
                     if(_el>=INTV){ _el=0; _idx=(_idx+1)%_items.length; _upd(); }
                 },100);
             }
+            // Ouvre l'actualité touchée dans la visionneuse ; le défilement s'arrête pendant la lecture
+            window._bannerOpen = function(i) {
+                var n = _items[i];
+                if (!n || typeof openNewsLightbox !== 'function') return;
+                var all = window.newsItems || [];
+                var idx = all.indexOf(n);
+                if (idx < 0) return;
+                clearInterval(_timer);
+                var slide = document.querySelectorAll('#bannerSlides .arkyl-banner-slide')[i];
+                var img = slide && slide.querySelector('img.banner-img');
+                openNewsLightbox(idx, img, function(){ _el=0; _start(); });
+            };
+            document.addEventListener('keydown', function(e){
+                if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('arkyl-banner-slide')) {
+                    e.preventDefault(); e.target.click();
+                }
+            });
             window._bannerGoTo = function(v,r) {
                 _idx = r ? (_idx+v+_items.length)%_items.length : v;
                 _upd(); clearInterval(_timer); _el=0;
@@ -12237,111 +12260,327 @@ function safeUrl(value) {
             if (e.key === 'Escape') closeImageLightbox();
         }
 
-        // ==================== NEWS LIGHTBOX FUNCTIONS ====================
-        function openNewsLightbox(index) {
+        // ==================== VISIONNEUSE D'ACTUALITÉS ====================
+        // S'ouvre quand on touche une actualité (bannière de l'accueil ou bandeau défilant).
+        // Ouverture « chic » : l'image grandit depuis la bannière jusqu'au centre de l'écran,
+        // le fond s'assombrit et se floute, le message monte en douceur. Image entière (jamais
+        // rognée) ; un toucher sur l'image l'agrandit pour lire les petits textes (glisser pour
+        // se déplacer), un second toucher revient. Glisser à gauche/droite : actualité suivante.
+        var _nv = { el: null, index: 0, origin: null, zoom: false, closing: false, onClose: null };
+
+        function _nvInjectStyle() {
+            if (document.getElementById('arkylNvStyle')) return;
+            const st = document.createElement('style');
+            st.id = 'arkylNvStyle';
+            st.textContent = `
+#arkylNewsLightbox{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;justify-content:center;padding-top:calc(max(14px,env(safe-area-inset-top)) + 54px);box-sizing:border-box;color:#fff;font-family:'Poppins',sans-serif;-webkit-tap-highlight-color:transparent}
+#arkylNewsLightbox .nv-backdrop{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,rgba(40,26,16,.88),rgba(8,6,4,.95));-webkit-backdrop-filter:blur(14px) saturate(120%);backdrop-filter:blur(14px) saturate(120%);opacity:0;transition:opacity .45s ease}
+#arkylNewsLightbox.nv-open .nv-backdrop{opacity:1}
+#arkylNewsLightbox .nv-bar{position:absolute;top:0;left:0;right:0;z-index:7;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(14px,env(safe-area-inset-top)) 16px 8px;opacity:0;transform:translateY(-14px);transition:opacity .4s ease .12s,transform .45s cubic-bezier(.2,.8,.2,1) .12s}
+#arkylNewsLightbox.nv-open .nv-bar{opacity:1;transform:none}
+#arkylNewsLightbox .nv-tag{background:linear-gradient(135deg,#e8c66a,#b8893a);color:#1d1307;font-size:11px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;padding:5px 12px;border-radius:20px;box-shadow:0 4px 14px rgba(212,175,55,.3)}
+#arkylNewsLightbox .nv-count{font-size:12px;opacity:.6;letter-spacing:.6px;margin-left:10px}
+#arkylNewsLightbox .nv-close{width:44px;height:44px;flex:0 0 44px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.1);color:#fff;font-size:19px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s,transform .2s}
+#arkylNewsLightbox .nv-close:hover{background:rgba(255,255,255,.2);transform:rotate(90deg)}
+#arkylNewsLightbox .nv-stage{position:relative;z-index:2;flex:0 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;padding:4px 14px;overflow:hidden;touch-action:pan-y}
+#arkylNewsLightbox .nv-scroller{max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#arkylNewsLightbox .nv-img{display:block;max-width:min(100%,1200px);max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);width:auto;height:auto;object-fit:contain;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(232,198,106,.28);cursor:zoom-in;will-change:transform;user-select:none;-webkit-user-drag:none}
+#arkylNewsLightbox .nv-emoji{font-size:110px;line-height:1;user-select:none}
+#arkylNewsLightbox.nv-zoomed{padding-top:0}
+#arkylNewsLightbox.nv-zoomed .nv-bar{background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0));padding-bottom:22px;pointer-events:none}
+#arkylNewsLightbox.nv-zoomed .nv-bar>*{pointer-events:auto}
+#arkylNewsLightbox.nv-zoomed .nv-close{background:rgba(0,0,0,.55)}
+#arkylNewsLightbox.nv-zoomed .nv-stage{flex:1 1 auto;padding:0;touch-action:auto}
+#arkylNewsLightbox.nv-zoomed .nv-info{display:none}
+#arkylNewsLightbox.nv-zoomed .nv-scroller{width:100%;height:100%;overflow:auto;display:block;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#arkylNewsLightbox.nv-zoomed .nv-img{max-width:none;max-height:none!important;border-radius:0;box-shadow:none;cursor:zoom-out}
+#arkylNewsLightbox.nv-zoomed .nv-info,#arkylNewsLightbox.nv-zoomed .nv-nav{opacity:0!important;pointer-events:none}
+#arkylNewsLightbox .nv-unzoom{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%) translateY(10px);z-index:6;padding:10px 18px;border-radius:24px;border:1px solid rgba(232,198,106,.5);background:rgba(20,14,8,.82);color:#fff;font:600 14px 'Poppins',sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+#arkylNewsLightbox.nv-zoomed .nv-unzoom{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+#arkylNewsLightbox .nv-nav{position:absolute;top:50%;z-index:5;width:46px;height:46px;margin-top:-23px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.38);color:#fff;font-size:26px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .35s ease .25s,background .2s}
+#arkylNewsLightbox.nv-open .nv-nav{opacity:1}
+#arkylNewsLightbox .nv-nav:hover{background:rgba(0,0,0,.6)}
+#arkylNewsLightbox .nv-prev{left:10px}#arkylNewsLightbox .nv-next{right:10px}
+#arkylNewsLightbox .nv-info{position:relative;z-index:4;padding:10px 16px max(16px,env(safe-area-inset-bottom));opacity:0;transform:translateY(28px);transition:opacity .45s ease .2s,transform .55s cubic-bezier(.2,.8,.2,1) .2s}
+#arkylNewsLightbox.nv-open .nv-info{opacity:1;transform:none}
+#arkylNewsLightbox .nv-card{max-width:760px;margin:0 auto;max-height:30vh;overflow:auto;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.13);border-radius:16px;padding:14px 18px 12px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#arkylNewsLightbox .nv-line{width:44px;height:3px;border-radius:2px;background:linear-gradient(90deg,#e8c66a,#b8893a);margin-bottom:10px}
+#arkylNewsLightbox .nv-text{margin:0;font-size:clamp(16px,2.6vw,20px);line-height:1.6;font-weight:600;white-space:pre-line;overflow-wrap:anywhere}
+#arkylNewsLightbox .nv-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+#arkylNewsLightbox .nv-hint{font-size:12px;opacity:.55}
+#arkylNewsLightbox .nv-dots{display:flex;gap:6px}
+#arkylNewsLightbox .nv-dot{height:7px;width:7px;border-radius:4px;border:none;padding:0;cursor:pointer;background:rgba(255,255,255,.3);transition:all .25s}
+#arkylNewsLightbox .nv-dot.on{width:22px;background:#e8c66a}
+#arkylNewsLightbox .nv-swap-next{animation:nvInNext .42s cubic-bezier(.2,.8,.2,1)}
+#arkylNewsLightbox .nv-swap-prev{animation:nvInPrev .42s cubic-bezier(.2,.8,.2,1)}
+@keyframes nvInNext{from{opacity:0;transform:translateX(46px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes nvInPrev{from{opacity:0;transform:translateX(-46px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes nvPop{from{opacity:0;transform:scale(.9) translateY(18px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#arkylNewsLightbox *,#arkylNewsLightbox{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+/* Bannière de l'accueil : image entière sur un fond flouté de la même image */
+.arkyl-banner-slide .arkyl-banner-media{position:relative;height:210px;overflow:hidden;border-radius:14px;background:#1d140d}
+.arkyl-banner-slide .arkyl-banner-media img{height:100%!important;border-radius:0!important}
+.arkyl-banner-slide img.banner-bg{position:absolute;inset:-24px;width:calc(100% + 48px)!important;height:calc(100% + 48px)!important;object-fit:cover!important;filter:blur(18px) brightness(.62) saturate(1.15);transform:scale(1.06)}
+.arkyl-banner-slide img.banner-img{position:relative;width:100%;object-fit:contain!important;transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.arkyl-banner-slide:hover img.banner-img{transform:scale(1.02)}
+/* le message passe SOUS l'image (bandeau sombre) : l'image reste visible en entier */
+.arkyl-banner-slide::after{display:none!important}
+.arkyl-banner-slide .arkyl-banner-media{border-radius:14px 14px 0 0}
+.arkyl-banner-caption{position:relative!important;left:auto!important;right:auto!important;bottom:auto!important;padding:9px 64px 12px 14px;background:linear-gradient(180deg,#2b1e13,#1c130c);border-radius:0 0 14px 14px}
+.arkyl-banner-caption .banner-title{white-space:normal!important;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:14px!important;text-shadow:none!important}
+.arkyl-banner-btn{margin-top:-24px}
+.arkyl-banner-zoom{position:absolute;top:10px;right:10px;z-index:3;display:flex;align-items:center;gap:5px;padding:5px 10px;border-radius:20px;background:rgba(0,0,0,.45);color:#fff;font-size:11px;font-weight:600;letter-spacing:.3px;pointer-events:none;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+@media (min-width:600px){.arkyl-banner-slide .arkyl-banner-media{height:280px}}
+@media (min-width:900px){.arkyl-banner-slide .arkyl-banner-media{height:340px}}
+`;
+            document.head.appendChild(st);
+        }
+        _nvInjectStyle();
+
+        // Rectangle réellement dessiné par une image en « contain » dans sa boîte
+        function _nvContainRect(img) {
+            const r = img.getBoundingClientRect();
+            const nw = img.naturalWidth, nh = img.naturalHeight;
+            if (!nw || !nh || !r.width || !r.height) return r;
+            const s = Math.min(r.width / nw, r.height / nh);
+            const w = nw * s, h = nh * s;
+            return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h };
+        }
+
+        function _nvReduced() {
+            return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+
+        // Anime l'image de la visionneuse depuis/vers un rectangle (effet « l'image grandit »)
+        function _nvFlip(img, from, reverse, done) {
+            const to = img.getBoundingClientRect();
+            if (!from || !to.width || _nvReduced()) { if (done) done(); return false; }
+            const s = from.width / to.width;
+            const dx = (from.left + from.width / 2) - (to.left + to.width / 2);
+            const dy = (from.top + from.height / 2) - (to.top + to.height / 2);
+            const t = 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')';
+            img.style.transition = 'none';
+            img.style.transform = reverse ? 'none' : t;
+            img.style.borderRadius = reverse ? '' : '14px';
+            void img.offsetWidth;
+            img.style.transition = 'transform .55s cubic-bezier(.2,.8,.2,1), opacity .4s ease';
+            img.style.transform = reverse ? t : 'none';
+            let fini = false;
+            const end = function () { if (fini) return; fini = true; img.style.transition = ''; if (done) done(); };
+            img.addEventListener('transitionend', end, { once: true });
+            setTimeout(end, 650);
+            return true;
+        }
+
+        function _nvRender(index, direction) {
+            const lb = _nv.el;
+            if (!lb || !newsItems.length) return;
+            index = (index + newsItems.length) % newsItems.length;
+            _nv.index = index;
+            _nv.zoom = false;
+            lb.classList.remove('nv-zoomed');
             const news = newsItems[index];
-            if (!news) return;
-
-            document.getElementById('arkylNewsLightbox')?.remove();
-
-            if (!document.getElementById('arkylLbStyle')) {
-                const st = document.createElement('style');
-                st.id = 'arkylLbStyle';
-                st.textContent = '@keyframes arkylLbFadeIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:scale(1)}}#arkylNewsLightbox button:hover{opacity:.85!important}';
-                document.head.appendChild(st);
+            const scroller = lb.querySelector('.nv-scroller');
+            scroller.innerHTML = '';
+            scroller.scrollTop = 0; scroller.scrollLeft = 0;
+            let media;
+            if (news.isImage && news.icon) {
+                media = document.createElement('img');
+                media.className = 'nv-img';
+                media.src = news.icon;
+                media.alt = news.text || 'Actualité ARKYL';
+                media.draggable = false;
+                media.onerror = function () {
+                    const fb = document.createElement('div');
+                    fb.className = 'nv-emoji'; fb.textContent = '📰';
+                    this.replaceWith(fb);
+                };
+            } else {
+                media = document.createElement('div');
+                media.className = 'nv-emoji';
+                media.textContent = news.icon || '📰';
             }
+            if (direction) media.classList.add(direction > 0 ? 'nv-swap-next' : 'nv-swap-prev');
+            scroller.appendChild(media);
+
+            lb.querySelector('.nv-count').textContent = newsItems.length > 1 ? (index + 1) + ' / ' + newsItems.length : '';
+            const text = (news.text || '').trim();
+            const info = lb.querySelector('.nv-info');
+            info.style.display = text ? '' : 'none';
+            lb.querySelector('.nv-text').textContent = text;
+            lb.querySelector('.nv-hint').textContent = (news.isImage && news.icon)
+                ? 'Touchez l\u2019image pour l\u2019agrandir et lire les d\u00e9tails' : '';
+            const dots = lb.querySelector('.nv-dots');
+            dots.innerHTML = '';
+            if (newsItems.length > 1) {
+                newsItems.forEach(function (_, i) {
+                    const d = document.createElement('button');
+                    d.className = 'nv-dot' + (i === index ? ' on' : '');
+                    d.setAttribute('aria-label', 'Actualité ' + (i + 1));
+                    d.onclick = function (e) { e.stopPropagation(); if (i !== _nv.index) _nvRender(i, i > _nv.index ? 1 : -1); };
+                    dots.appendChild(d);
+                });
+            }
+            _nvFit();
+            // Après un changement d'actualité, on ne revient plus « dans » la bannière à la fermeture
+            if (direction) _nv.origin = null;
+        }
+
+        // Hauteur maximale de l'image = place restante sous la barre et au-dessus du message
+        function _nvFit() {
+            const lb = _nv.el;
+            if (!lb || _nv.zoom) return;
+            const img = lb.querySelector('.nv-img');
+            if (!img) return;
+            const info = lb.querySelector('.nv-info');
+            const top = parseFloat(getComputedStyle(lb).paddingTop) || 0;
+            const bas = info && info.style.display !== 'none' ? info.offsetHeight : 16;
+            img.style.maxHeight = Math.max(160, Math.floor(lb.clientHeight - top - bas - 20)) + 'px';
+        }
+        window.addEventListener('resize', function () { if (_nv.el) _nvFit(); });
+
+        function _nvToggleZoom(e) {
+            const lb = _nv.el;
+            const img = lb && lb.querySelector('.nv-img');
+            if (!img) return;
+            const scroller = lb.querySelector('.nv-scroller');
+            if (!_nv.zoom) {
+                const r = img.getBoundingClientRect();
+                const fx = e && r.width ? (e.clientX - r.left) / r.width : 0.5;
+                const fy = e && r.height ? (e.clientY - r.top) / r.height : 0.5;
+                _nv.zoom = true;
+                lb.classList.add('nv-zoomed');
+                const stage = lb.querySelector('.nv-stage');
+                const w = Math.max(stage.clientWidth * 2.2, Math.min(img.naturalWidth || 0, stage.clientWidth * 3));
+                img.style.width = Math.round(w) + 'px';
+                requestAnimationFrame(function () {
+                    scroller.scrollLeft = Math.max(0, fx * scroller.scrollWidth - scroller.clientWidth / 2);
+                    scroller.scrollTop = Math.max(0, fy * scroller.scrollHeight - scroller.clientHeight / 2);
+                });
+            } else {
+                _nv.zoom = false;
+                lb.classList.remove('nv-zoomed');
+                img.style.width = '';
+                scroller.scrollTop = 0; scroller.scrollLeft = 0;
+                _nvFit();
+            }
+        }
+
+        function openNewsLightbox(index, originEl, onClose) {
+            if (!newsItems[index]) return;
+            _nvInjectStyle();
+            if (_nv.el) { _nv.el.remove(); _nv.el = null; }
+            _nv.closing = false;
+            _nv.onClose = typeof onClose === 'function' ? onClose : null;
+            _nv.origin = originEl && originEl.getBoundingClientRect ? { el: originEl, index: index } : null;
 
             const lb = document.createElement('div');
             lb.id = 'arkylNewsLightbox';
-            lb.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,0.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;animation:arkylLbFadeIn .2s ease;';
-
-            const btnClose = document.createElement('button');
-            btnClose.title = 'Fermer (Echap)';
-            btnClose.textContent = '\u2715';
-            btnClose.style.cssText = 'position:absolute;top:18px;right:18px;background:rgba(255,255,255,0.12);border:none;border-radius:50%;width:44px;height:44px;font-size:20px;color:white;cursor:pointer;display:flex;align-items:center;justify-content:center;z-index:2;';
-            btnClose.onclick = function() { lb.remove(); document.body.style.overflow = ''; };
-            lb.appendChild(btnClose);
-
-            const counter = document.createElement('div');
-            counter.style.cssText = 'position:absolute;top:22px;left:50%;transform:translateX(-50%);font-size:12px;opacity:0.5;font-family:Poppins,sans-serif;letter-spacing:.5px;';
-            counter.textContent = (index + 1) + ' / ' + newsItems.length;
-            lb.appendChild(counter);
-
-            if (newsItems.length > 1) {
-                const btnPrev = document.createElement('button');
-                btnPrev.textContent = '\u2039';
-                btnPrev.style.cssText = 'position:absolute;left:12px;top:50%;transform:translateY(-50%);background:rgba(255,255,255,0.1);border:none;border-radius:50%;width:48px;height:48px;font-size:22px;color:white;cursor:pointer;display:flex;align-items:center;justify-content:center;';
-                const prevIdx = (index - 1 + newsItems.length) % newsItems.length;
-                btnPrev.onclick = function(e) { e.stopPropagation(); lb.remove(); document.body.style.overflow = ''; openNewsLightbox(prevIdx); };
-                lb.appendChild(btnPrev);
-
-                const btnNext = document.createElement('button');
-                btnNext.textContent = '\u203a';
-                btnNext.style.cssText = 'position:absolute;right:12px;top:50%;transform:translateY(-50%);background:rgba(255,255,255,0.1);border:none;border-radius:50%;width:48px;height:48px;font-size:22px;color:white;cursor:pointer;display:flex;align-items:center;justify-content:center;';
-                const nextIdx = (index + 1) % newsItems.length;
-                btnNext.onclick = function(e) { e.stopPropagation(); lb.remove(); document.body.style.overflow = ''; openNewsLightbox(nextIdx); };
-                lb.appendChild(btnNext);
-            }
-
-            const center = document.createElement('div');
-            center.style.cssText = 'max-width:860px;width:100%;display:flex;flex-direction:column;align-items:center;gap:24px;';
-
-            const mediaWrap = document.createElement('div');
-            mediaWrap.style.cssText = 'width:100%;display:flex;justify-content:center;';
-            if (news.isImage) {
-                const img = document.createElement('img');
-                img.src = news.icon;
-                img.alt = news.text || '';
-                img.style.cssText = 'max-width:100%;max-height:75vh;object-fit:contain;border-radius:16px;display:block;margin:0 auto;box-shadow:0 20px 60px rgba(0,0,0,0.6);';
-                img.onerror = function() { this.style.display='none'; const fb=document.createElement('div'); fb.style.cssText='font-size:80px;text-align:center;'; fb.textContent='\ud83d\udcf0'; mediaWrap.appendChild(fb); };
-                mediaWrap.appendChild(img);
-            } else {
-                const emojiDiv = document.createElement('div');
-                emojiDiv.style.cssText = 'font-size:120px;text-align:center;line-height:1;user-select:none;';
-                emojiDiv.textContent = news.icon;
-                mediaWrap.appendChild(emojiDiv);
-            }
-            center.appendChild(mediaWrap);
-
-            if (news.text && news.text.trim().length > 0) {
-                const textWrap = document.createElement('div');
-                textWrap.style.cssText = 'text-align:center;max-width:640px;padding:0 8px;';
-                const p = document.createElement('p');
-                p.style.cssText = 'font-family:Poppins,sans-serif;font-size:clamp(15px,2.5vw,20px);font-weight:600;color:white;line-height:1.6;margin:0;text-shadow:0 2px 8px rgba(0,0,0,.5);';
-                p.textContent = news.text;
-                textWrap.appendChild(p);
-                center.appendChild(textWrap);
-            }
-
-            if (newsItems.length > 1) {
-                const dotsWrap = document.createElement('div');
-                dotsWrap.style.cssText = 'display:flex;gap:8px;justify-content:center;flex-wrap:wrap;';
-                newsItems.forEach(function(_, i) {
-                    const dot = document.createElement('button');
-                    dot.style.cssText = 'height:8px;border-radius:4px;border:none;cursor:pointer;transition:all .2s;background:' + (i === index ? '#d4af37' : 'rgba(255,255,255,0.3)') + ';width:' + (i === index ? '24px' : '8px') + ';';
-                    dot.onclick = function(e) { e.stopPropagation(); lb.remove(); document.body.style.overflow = ''; openNewsLightbox(i); };
-                    dotsWrap.appendChild(dot);
-                });
-                center.appendChild(dotsWrap);
-            }
-
-            lb.appendChild(center);
-
-            lb.addEventListener('click', function(e) {
-                if (e.target === lb) { lb.remove(); document.body.style.overflow = ''; }
-            });
-
+            lb.setAttribute('role', 'dialog');
+            lb.setAttribute('aria-modal', 'true');
+            lb.setAttribute('aria-label', 'Actualité');
+            lb.innerHTML =
+                '<div class="nv-backdrop"></div>' +
+                '<div class="nv-bar"><div><span class="nv-tag">Actualité</span><span class="nv-count"></span></div>' +
+                '<button class="nv-close" type="button" aria-label="Fermer">✕</button></div>' +
+                '<div class="nv-stage"><div class="nv-scroller"></div>' +
+                (newsItems.length > 1
+                    ? '<button class="nv-nav nv-prev" type="button" aria-label="Actualité précédente">‹</button>' +
+                      '<button class="nv-nav nv-next" type="button" aria-label="Actualité suivante">›</button>'
+                    : '') +
+                '</div>' +
+                '<button class="nv-unzoom" type="button">\u2715 Réduire l\u2019image</button>' +
+                '<div class="nv-info"><div class="nv-card"><div class="nv-line"></div><p class="nv-text"></p>' +
+                '<div class="nv-foot"><span class="nv-hint"></span><div class="nv-dots"></div></div></div></div>';
+            _nv.el = lb;
             document.body.appendChild(lb);
             document.body.style.overflow = 'hidden';
+            _nvRender(index, 0);
+
+            lb.querySelector('.nv-close').onclick = function (e) { e.stopPropagation(); closeNewsLightbox(); };
+            lb.querySelector('.nv-unzoom').onclick = function (e) { e.stopPropagation(); if (_nv.zoom) _nvToggleZoom(); };
+            const prev = lb.querySelector('.nv-prev'), next = lb.querySelector('.nv-next');
+            if (prev) prev.onclick = function (e) { e.stopPropagation(); _nvRender(_nv.index - 1, -1); };
+            if (next) next.onclick = function (e) { e.stopPropagation(); _nvRender(_nv.index + 1, 1); };
+
+            const stage = lb.querySelector('.nv-stage');
+            stage.addEventListener('click', function (e) {
+                if (e.target.classList && e.target.classList.contains('nv-img')) { _nvToggleZoom(e); return; }
+                if (_nv.zoom) return;
+                if (e.target === stage || e.target.classList.contains('nv-scroller')) closeNewsLightbox();
+            });
+            lb.querySelector('.nv-backdrop').addEventListener('click', closeNewsLightbox);
+
+            // Glisser à gauche / à droite pour changer d'actualité (pas pendant l'agrandissement)
+            let sx = 0, sy = 0, st = 0;
+            stage.addEventListener('touchstart', function (e) {
+                if (_nv.zoom || e.touches.length !== 1) return;
+                sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now();
+            }, { passive: true });
+            stage.addEventListener('touchend', function (e) {
+                if (_nv.zoom || !st || newsItems.length < 2) return;
+                const t = e.changedTouches[0];
+                const dx = t.clientX - sx, dy = t.clientY - sy;
+                st = 0;
+                if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                    _nvRender(_nv.index + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+                }
+            }, { passive: true });
+
+            // Ouverture : l'image grandit depuis la bannière, ou apparaît en douceur
+            const img = lb.querySelector('.nv-img');
+            const lancer = function () {
+                requestAnimationFrame(function () {
+                    lb.classList.add('nv-open');
+                    const media = lb.querySelector('.nv-img, .nv-emoji');
+                    const from = (_nv.origin && img && img.naturalWidth) ? _nvContainRect(_nv.origin.el) : null;
+                    if (!(img && _nvFlip(img, from, false)) && media && !_nvReduced()) {
+                        media.style.animation = 'nvPop .5s cubic-bezier(.2,.8,.2,1)';
+                    }
+                });
+            };
+            if (img && !img.complete && img.decode) {
+                Promise.race([img.decode().catch(function () {}), new Promise(function (r) { setTimeout(r, 350); })]).then(lancer);
+            } else {
+                lancer();
+            }
+            setTimeout(function () { const c = lb.querySelector('.nv-close'); if (c) c.focus({ preventScroll: true }); }, 50);
         }
 
         function closeNewsLightbox() {
-            document.getElementById('arkylNewsLightbox')?.remove();
-            document.body.style.overflow = '';
+            const lb = _nv.el || document.getElementById('arkylNewsLightbox');
+            if (!lb || _nv.closing) return;
+            _nv.closing = true;
+            const fin = function () {
+                lb.remove();
+                if (_nv.el === lb) _nv.el = null;
+                _nv.closing = false;
+                document.body.style.overflow = '';
+                const cb = _nv.onClose; _nv.onClose = null;
+                if (cb) { try { cb(); } catch (e) {} }
+            };
+            if (_nv.zoom) { _nv.zoom = false; lb.classList.remove('nv-zoomed'); const i = lb.querySelector('.nv-img'); if (i) i.style.width = ''; }
+            lb.classList.remove('nv-open');
+            const img = lb.querySelector('.nv-img');
+            const o = _nv.origin;
+            const from = (o && o.index === _nv.index && img) ? _nvContainRect(o.el) : null;
+            const visible = from && from.top < window.innerHeight && from.top + from.height > 0;
+            if (img && visible && _nvFlip(img, from, true, fin)) return;
+            const media = lb.querySelector('.nv-img, .nv-emoji');
+            if (media && !_nvReduced()) {
+                media.style.transition = 'transform .35s ease, opacity .3s ease';
+                media.style.transform = 'scale(.92)'; media.style.opacity = '0';
+                setTimeout(fin, 380);
+            } else {
+                fin();
+            }
         }
 
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') closeNewsLightbox();
+        document.addEventListener('keydown', function (e) {
+            if (!_nv.el) return;
+            if (e.key === 'Escape') { if (_nv.zoom) _nvToggleZoom(); else closeNewsLightbox(); }
+            else if (e.key === 'ArrowRight' && newsItems.length > 1) _nvRender(_nv.index + 1, 1);
+            else if (e.key === 'ArrowLeft' && newsItems.length > 1) _nvRender(_nv.index - 1, -1);
         });
 
         // Close modal when clicking outside

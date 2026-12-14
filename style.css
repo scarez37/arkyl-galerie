@@ -6450,9 +6450,13 @@
         }
 
         .jm-price {
+            font-family: 'Poppins', 'Helvetica Neue', Arial, sans-serif;
             font-size: 38px;
-            font-weight: 900;
-            color: #d4a055;
+            font-weight: 800;
+            color: #f2c25c;
+            -webkit-text-stroke: .8px currentColor;
+            text-shadow: 0 1px 0 rgba(110, 52, 14, .55), 0 3px 14px rgba(90, 40, 10, .35);
+            letter-spacing: .01em;
             line-height: 1;
         }
 

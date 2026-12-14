@@ -14,6 +14,9 @@ require_once __DIR__ . '/image_ref_helper.php';
 header('Cache-Control: no-store');
 
 function arkylBoliaEnsureTable(PDO $db): void {
+    if (arkylOnceDone('bolia_table')) {
+        return;
+    }
     $db->exec("
         CREATE TABLE IF NOT EXISTS bolia_items (
             id          SERIAL PRIMARY KEY,
@@ -29,6 +32,7 @@ function arkylBoliaEnsureTable(PDO $db): void {
         )
     ");
     $db->exec("CREATE INDEX IF NOT EXISTS idx_bolia_created ON bolia_items (created_at DESC)");
+    arkylOnceMark('bolia_table');
 }
 
 try {

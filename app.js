@@ -1770,9 +1770,10 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             // On efface seulement la mémoire active (db), pas le compte enregistré
             console.log('✅ Session artiste terminée (compte conservé pour reconnexion)');
             
-            // Retour au mode client si on était en mode artiste
+            // Retour au mode client si on était VRAIMENT en mode artiste (style calculé : la valeur
+            // en ligne est vide tant que l'espace n'a jamais été ouvert)
             const artistSpace = document.getElementById('artistSpace');
-            if (artistSpace && artistSpace.style.display !== 'none') {
+            if (artistSpace && getComputedStyle(artistSpace).display !== 'none') {
                 switchToClientMode();
             }
         }
@@ -9811,10 +9812,23 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
         var toastTimeout = window.toastTimeout;
         function showToast(message) {
             const toast = document.getElementById('toast');
+            // Fond sombre opaque, lisible sur tous les fonds (même règle que style.css,
+            // appliquée ici aussi pour les navigateurs qui gardent l'ancien style.css en cache)
+            if (!document.getElementById('arkylToastStyle')) {
+                const st = document.createElement('style');
+                st.id = 'arkylToastStyle';
+                st.textContent = '.toast{width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;'
+                    + 'background:rgba(36,28,23,.95)!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);'
+                    + 'border:1px solid rgba(212,175,55,.5)!important;color:#fff!important;padding:14px 22px;'
+                    + 'font-size:15px;line-height:1.45;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.35);z-index:10070!important;}';
+                document.head.appendChild(st);
+            }
             document.getElementById('toastText').textContent = message;
             toast.classList.add('show');
             clearTimeout(toastTimeout);
-            toastTimeout = setTimeout(() => toast.classList.remove('show'), 3000);
+            // Messages d'erreur : affichés plus longtemps pour avoir le temps de les lire
+            const duree = /^\s*(❌|⚠️|🔐)/.test(String(message)) ? 6000 : 3000;
+            toastTimeout = setTimeout(() => toast.classList.remove('show'), duree);
         }
 
         // ==================== ARTIST REGISTRATION ====================
@@ -14878,7 +14892,15 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 var d = {};
                 try { d = await r.json(); } catch (e) { /* réponse vide */ }
                 if (!r.ok || !d.success) {
-                    var err = new Error(d.error || d.message || ('erreur ' + r.status));
+                    var msg = d.error || d.message || ('erreur ' + r.status);
+                    // Connexion non reconnue ou droits insuffisants : message compréhensible
+                    if (r.status === 401) {
+                        msg = 'Merci de vous reconnecter avec Google (bouton en haut de la page), puis réessayez.';
+                        if (typeof window.boliaCloseAdmin === 'function') { try { window.boliaCloseAdmin(); } catch (_) {} }
+                    } else if (r.status === 403) {
+                        msg = 'Action réservée à l\'administrateur : reconnectez-vous avec le compte administrateur.';
+                    }
+                    var err = new Error(msg);
                     err.status = r.status;
                     throw err;
                 }

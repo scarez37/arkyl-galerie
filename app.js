@@ -119,8 +119,8 @@ function safeUrl(value) {
                         if (d && typeof d === 'object') return d;
                     } catch (e) { /* réseau coupé ou serveur injoignable */ }
                     if (navigator.onLine === false) throw new Error('pas de connexion internet');
-                    if (Date.now() - debut > 90000) throw new Error('le serveur ne répond pas pour le moment. Réessayez dans une minute');
-                    if (!prevenu) { prevenu = true; showToast('⏳ Le serveur se réveille (jusqu\'à une minute)… Merci de patienter.'); }
+                    if (Date.now() - debut > 90000) throw new Error('connexion impossible pour le moment. Réessayez dans une minute');
+                    if (!prevenu) { prevenu = true; showToast('⏳ Chargement en cours… Merci de patienter.'); }
                     essai++;
                     await new Promise(res => setTimeout(res, Math.min(2000 * essai, 8000)));
                 }
@@ -860,7 +860,8 @@ function safeUrl(value) {
                 if (hasArtistSession) {
                     console.log('🎨 Mode artiste détecté via URL - Activation automatique...');
                     setTimeout(() => {
-                        switchToArtistMode();
+                        // Connecté : le serveur confirme d'abord le compte artiste (écran d'attente visible)
+                        if (currentUser) handleArtistSpace(); else switchToArtistMode();
                     }, 500);
                 }
             }
@@ -1178,11 +1179,10 @@ function safeUrl(value) {
                     safeStorage.set(userKey, existingArtistAccount);
                     console.log('✅ Compte artiste existant détecté:', artistName);
                 }
-                // Le serveur fait foi : compte artiste lié à ce compte Google en base
-                if (session.user && session.user.isArtist) {
-                    isArtist = true;
-                    artistName = artistName || session.user.artist_name;
-                }
+                // Le serveur fait foi : compte artiste lié à ce compte Google en base.
+                // Un ancien profil gardé dans ce navigateur (ancienne base de données) ne suffit plus.
+                isArtist = !!(session.user && session.user.isArtist);
+                artistName = isArtist ? (session.user.artist_name || artistName) : null;
                 
                 // Créer les données utilisateur à partir du profil Google
                 const userData = {
@@ -1254,65 +1254,312 @@ function safeUrl(value) {
         });
         
 
+        // ==================== ANIMATION DE CHARGEMENT DES BOUTONS ====================
+        // Quand on appuie sur un bouton qui interroge le serveur : petite roue qui tourne dans le bouton
+        // et fine barre dorée en haut de la page, jusqu'à la réponse. Les appels automatiques
+        // (rafraîchissements, notifications) n'affichent rien.
+        (function arkylAnimationChargement() {
+            if (window._arkylChargementPret) return;
+            window._arkylChargementPret = true;
+            const BOUTONS = 'button, .btn, .hamburger-menu-item';
+            let dernierClic = 0, derniereFin = 0, enCours = 0, minuteur = null, barre = null;
+            const boutons = new Map();   // bouton -> nombre d'appels en cours
+
+            function style() {
+                if (document.getElementById('arkylChargeStyle')) return;
+                const st = document.createElement('style');
+                st.id = 'arkylChargeStyle';
+                st.textContent = `
+#arkylChargeBarre{position:fixed;top:0;left:0;right:0;height:3px;z-index:10060;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .2s;}
+#arkylChargeBarre.on{opacity:1;}
+#arkylChargeBarre span{position:absolute;top:0;bottom:0;left:-40%;width:40%;border-radius:3px;background:linear-gradient(90deg,#d4af37,#c46a4b);animation:arkylBarre 1.1s ease-in-out infinite;}
+.arkyl-btn-occupe{cursor:progress!important;opacity:.85;}
+.arkyl-btn-occupe::after{content:'';display:inline-block;box-sizing:border-box;width:.95em;height:.95em;margin-left:.45em;vertical-align:-.15em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:arkylRoue .7s linear infinite;flex:0 0 auto;}
+html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
+@keyframes arkylBarre{0%{left:-40%}100%{left:100%}}
+@keyframes arkylRoue{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){#arkylChargeBarre span{animation-duration:2.6s}.arkyl-btn-occupe::after{animation-duration:1.8s}}`;
+                document.head.appendChild(st);
+            }
+
+            let boutonClique = null;
+            document.addEventListener('click', e => {
+                const cible = e.target && e.target.closest ? e.target.closest(BOUTONS) : null;
+                dernierClic = Date.now();
+                boutonClique = cible && cible.tagName !== 'INPUT' ? cible : null;
+            }, true);
+            // Après une question « Êtes-vous sûr ? », l'appel part plus tard : il reste lié au clic
+            ['confirm', 'prompt'].forEach(nom => {
+                const orig = window[nom];
+                if (typeof orig !== 'function') return;
+                window[nom] = function () { const r = orig.apply(this, arguments); dernierClic = Date.now(); return r; };
+            });
+
+            function afficher() {
+                style();
+                if (!barre) {
+                    barre = document.createElement('div');
+                    barre.id = 'arkylChargeBarre';
+                    barre.setAttribute('aria-hidden', 'true');
+                    barre.innerHTML = '<span></span>';
+                    document.body.appendChild(barre);
+                }
+                barre.classList.add('on');
+                document.documentElement.classList.add('arkyl-occupe');
+                boutons.forEach((n, b) => {
+                    if (!b.isConnected) return;
+                    b.classList.add('arkyl-btn-occupe');
+                    b.setAttribute('aria-busy', 'true');
+                });
+            }
+            function retirerBouton(b) {
+                b.classList.remove('arkyl-btn-occupe');
+                b.removeAttribute('aria-busy');
+            }
+            function debut(bouton) {
+                enCours++;
+                if (bouton) {
+                    boutons.set(bouton, (boutons.get(bouton) || 0) + 1);
+                    if (barre && barre.classList.contains('on')) afficher();
+                }
+                if (enCours === 1) {
+                    clearTimeout(minuteur);
+                    minuteur = setTimeout(afficher, 180);   // réponses rapides : aucun clignotement
+                }
+            }
+            function fin(bouton) {
+                enCours = Math.max(0, enCours - 1);
+                derniereFin = Date.now();
+                if (bouton && boutons.has(bouton)) {
+                    const n = boutons.get(bouton) - 1;
+                    if (n <= 0) { boutons.delete(bouton); retirerBouton(bouton); } else boutons.set(bouton, n);
+                }
+                if (enCours === 0) {
+                    clearTimeout(minuteur);
+                    boutons.forEach((n, b) => retirerBouton(b));
+                    boutons.clear();
+                    if (barre) barre.classList.remove('on');
+                    document.documentElement.classList.remove('arkyl-occupe');
+                }
+            }
+
+            const fetchPrecedent = window.fetch;
+            if (typeof fetchPrecedent !== 'function') return;
+            window.fetch = function (input, init) {
+                let suivi = false, bouton = null;
+                try {
+                    const url = new URL(typeof input === 'string' ? input : (input && input.url), window.location.href);
+                    const apiDuSite = url.origin === window.location.origin && /\.php$/i.test(url.pathname) && !/api_ping\.php$/i.test(url.pathname);
+                    const now = Date.now();
+                    // suite directe d'un clic, ou appel enchaîné juste après (même action)
+                    const lieAuClic = now - dernierClic < 1200;
+                    suivi = apiDuSite && (lieAuClic || enCours > 0 || now - derniereFin < 250);
+                    if (suivi && lieAuClic && boutonClique && boutonClique.isConnected) bouton = boutonClique;
+                } catch (_) { /* en cas de doute : pas d'animation */ }
+                const p = fetchPrecedent.apply(this, arguments);
+                if (suivi) {
+                    debut(bouton);
+                    p.then(() => fin(bouton), () => fin(bouton));
+                }
+                return p;
+            };
+        })();
+
+        // ==================== OUVERTURE DE L'ESPACE ARTISTE ====================
+        // Écran d'attente visible dès le clic (animation + « Chargement… », sans détail technique),
+        // tant que le serveur n'a pas confirmé le compte artiste.
+        const ArkylAttenteArtiste = (() => {
+            let el = null;
+            let timers = [];
+            function ensure() {
+                if (el) return el;
+                if (!document.getElementById('arkylAwStyle')) {
+                    const st = document.createElement('style');
+                    st.id = 'arkylAwStyle';
+                    st.textContent = `
+#arkylArtistWait{position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(20,14,10,.55);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);}
+#arkylArtistWait.show{display:flex;}
+#arkylArtistWait .aw-card{box-sizing:border-box;width:100%;max-width:380px;background:#241c17;color:#fff;border:1px solid rgba(212,175,55,.45);border-radius:18px;padding:24px 22px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.4);}
+#arkylArtistWait .aw-spin{width:42px;height:42px;margin:0 auto 14px;border-radius:50%;border:3px solid rgba(255,255,255,.18);border-top-color:#d4af37;animation:awSpin .9s linear infinite;}
+#arkylArtistWait.fail .aw-spin{display:none;}
+#arkylArtistWait .aw-msg{font-weight:700;font-size:1.02rem;line-height:1.4;}
+#arkylArtistWait .aw-sub{opacity:.82;font-size:.9rem;line-height:1.5;margin-top:8px;}
+#arkylArtistWait .aw-sub:empty,#arkylArtistWait .aw-actions:empty{display:none;}
+#arkylArtistWait .aw-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;}
+#arkylArtistWait button{border-radius:10px;padding:9px 16px;font-weight:700;font-size:.92rem;cursor:pointer;}
+#arkylArtistWait .aw-retry{background:#c46a4b;color:#fff;border:none;}
+#arkylArtistWait .aw-close{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.3);}
+@keyframes awSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){#arkylArtistWait .aw-spin{animation-duration:2.4s}}`;
+                    document.head.appendChild(st);
+                }
+                el = document.createElement('div');
+                el.id = 'arkylArtistWait';
+                el.setAttribute('role', 'status');
+                el.setAttribute('aria-live', 'polite');
+                el.innerHTML = '<div class="aw-card"><div class="aw-spin" aria-hidden="true"></div><div class="aw-msg"></div><div class="aw-sub"></div><div class="aw-actions"></div></div>';
+                document.body.appendChild(el);
+                return el;
+            }
+            function text(msg, sub) {
+                ensure();
+                el.querySelector('.aw-msg').textContent = msg;
+                el.querySelector('.aw-sub').textContent = sub || '';
+            }
+            function clear() { timers.forEach(clearTimeout); timers = []; }
+            function show() {
+                ensure(); clear();
+                el.classList.remove('fail');
+                el.querySelector('.aw-actions').innerHTML = '';
+                text('Chargement de votre espace artiste…');
+                el.classList.add('show');
+            }
+            function hide() { clear(); if (el) el.classList.remove('show'); }
+            function fail(msg, sub, onRetry) {
+                ensure(); clear();
+                el.classList.add('fail', 'show');
+                text(msg, sub);
+                const actions = el.querySelector('.aw-actions');
+                actions.innerHTML = '';
+                if (onRetry) {
+                    const b = document.createElement('button');
+                    b.type = 'button'; b.className = 'aw-retry'; b.textContent = 'Réessayer';
+                    b.onclick = () => { hide(); onRetry(); };
+                    actions.appendChild(b);
+                }
+                const c = document.createElement('button');
+                c.type = 'button'; c.className = 'aw-close'; c.textContent = 'Fermer';
+                c.onclick = hide;
+                actions.appendChild(c);
+            }
+            return { show, hide, fail };
+        })();
+        window.ArkylAttenteArtiste = ArkylAttenteArtiste;
+
+        /**
+         * Demande au serveur le compte artiste lié au compte Google connecté.
+         * Si le serveur tarde (erreur réseau, 502/503/504, réponse illisible), on réessaie
+         * toutes les 3 s pendant 90 s au plus. Résultat : ok | not_found | expired | refused | down.
+         */
+        async function _arkylVerifierCompteArtiste() {
+            const body = JSON.stringify({
+                google_id: String(currentUser.id || currentUser.googleId || ''),
+                email: currentUser.email || ''
+            });
+            const deadline = Date.now() + 90000;
+            let lastErr = '';
+            for (;;) {
+                const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+                try {
+                    const resp = await fetch('/auth.php?action=login_google', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body,
+                        signal: ctrl ? ctrl.signal : undefined
+                    });
+                    if (resp.status === 401) return { kind: 'expired' };
+                    let data = null;
+                    try { data = await resp.json(); } catch (_) { /* page d'erreur du réveil */ }
+                    if (data && data.success) return { kind: 'ok', data };
+                    if (data && data.not_found) return { kind: 'not_found', data };
+                    if (data && resp.status === 403) return { kind: 'refused', data };
+                    lastErr = (data && (data.message || data.error)) || ('HTTP ' + resp.status);
+                } catch (err) {
+                    lastErr = err && err.name === 'AbortError' ? 'délai dépassé' : 'réseau';
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+                if (Date.now() + 3000 > deadline) return { kind: 'down', message: lastErr };
+                await new Promise(r => setTimeout(r, 3000));
+            }
+        }
+
         // Gestion de l'Espace Artiste (bouton 🎨)
+        let _artistSpaceOpening = false;
         async function handleArtistSpace() {
             // Si pas connecté Google → impossible de créer/accéder au compte artiste
             if (!currentUser) {
                 showToast('⚠️ Connectez-vous avec Google pour accéder à l\'espace artiste.', 'error');
                 return;
             }
+            if (_artistSpaceOpening) return;   // double clic : la première demande est en cours
+            _artistSpaceOpening = true;
+            ArkylAttenteArtiste.show();
 
-            console.log('🔍 handleArtistSpace — currentUser:', currentUser?.email);
-
-            // 1. Vérifier en BDD si un compte artiste est lié à ce Google ID / email
-            const google_id = String(currentUser.id || currentUser.googleId || '');
-            const email     = currentUser.email || '';
-
+            let res;
             try {
-                const resp = await fetch('/auth.php?action=login_google', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ google_id, email })
-                });
-                const data = await resp.json();
-
-                if (data.success) {
-                    // Compte artiste trouvé en BDD → mettre à jour currentUser et entrer
-                    console.log('🎨 Compte artiste BDD trouvé:', data.artist_name);
-                    if (data.token) window.ArkylAPI.setToken(data.token, data.expires_in);
-                    currentUser.isArtist    = true;
-                    currentUser.user_id     = data.user_id;
-                    currentUser.artist_id   = data.user_id;
-                    currentUser.artistName  = data.artist_name;
-                    currentUser.role        = 'artist';
-                    safeStorage.set('arkyl_current_user', currentUser);
-                    switchToArtistMode();
-                    return;
-                }
-
-                if (data.not_found) {
-                    // Pas de compte artiste → ouvrir le formulaire d'inscription
-                    console.log('➡️ Aucun compte artiste lié — ouverture inscription');
-                    openArtistRegistration();
-                    return;
-                }
-
-                // Erreur serveur → fallback localStorage si déjà artiste
-                if (currentUser.isArtist) {
-                    switchToArtistMode();
-                    return;
-                }
-                showToast('❌ Erreur serveur: ' + (data.message || 'Réessayez.'), 'error');
-
-            } catch(err) {
-                console.warn('handleArtistSpace — erreur réseau:', err);
-                // Fallback : si déjà marqué artiste localement → laisser passer
-                if (currentUser.isArtist) {
-                    switchToArtistMode();
-                    return;
-                }
-                showToast('⚠️ Serveur indisponible. Réessayez dans quelques secondes.', 'error');
+                // Le serveur fait foi : plus d'entrée « au jugé » avec des données gardées dans le navigateur
+                res = await _arkylVerifierCompteArtiste();
+            } finally {
+                _artistSpaceOpening = false;
             }
+            if (res.kind === 'expired') {
+                // Session refusée : on la ferme sur cet appareil (si l'évènement ne l'a pas déjà fait)
+                if (currentUser) {
+                    try { _arkylFinSessionLocale(); updateAuthUI(); } catch (e) { console.warn('Fin de session :', e); }
+                }
+                ArkylAttenteArtiste.fail('Merci de vous reconnecter',
+                    'Pour protéger votre compte, reconnectez-vous avec Google (bouton en haut de la page), puis rouvrez l’Espace Artiste.');
+                return;
+            }
+            if (!currentUser) { ArkylAttenteArtiste.hide(); return; }   // déconnecté entre-temps
+
+            if (res.kind === 'ok') {
+                const data = res.data;
+                if (data.token) window.ArkylAPI.setToken(data.token, data.expires_in);
+                currentUser.isArtist    = true;
+                currentUser.user_id     = data.user_id;
+                currentUser.artist_id   = data.user_id;
+                currentUser.artistName  = data.artist_name;
+                currentUser.role        = 'artist';
+                safeStorage.set('arkyl_current_user', currentUser);
+                // Nouvel appareil (ou navigateur vidé) : profil affiché d'après le serveur
+                if (!getArtistAccount()) {
+                    safeStorage.set(artistAccountKey(), {
+                        name: data.artist_name || data.user_name || currentUser.name || 'Artiste',
+                        email: data.user_email || currentUser.email || '',
+                        avatar: data.avatar || '',
+                        country: data.country || '',
+                        bio: '',
+                        specialty: []
+                    });
+                }
+                ArkylAttenteArtiste.hide();
+                switchToArtistMode();
+                return;
+            }
+
+            if (res.kind === 'not_found') {
+                // Aucun compte artiste en base pour ce compte Google : le statut « artiste » gardé
+                // dans ce navigateur (ancienne base de données) n'est plus valable.
+                if (currentUser.isArtist || currentUser.artist_id) {
+                    currentUser.isArtist = false;
+                    delete currentUser.artist_id;
+                    delete currentUser.user_id;
+                    delete currentUser.artistName;
+                    if (currentUser.role === 'artist') delete currentUser.role;
+                    safeStorage.set('arkyl_current_user', currentUser);
+                }
+                ArkylAttenteArtiste.hide();
+                openArtistRegistration();
+                return;
+            }
+
+            if (res.kind === 'refused') {
+                // Session artiste ouverte par e-mail + mot de passe : déjà vérifiée par le serveur
+                if (currentUser.isArtist && window.ArkylAPI && window.ArkylAPI.getToken()) {
+                    ArkylAttenteArtiste.hide();
+                    switchToArtistMode();
+                    return;
+                }
+                ArkylAttenteArtiste.fail('Accès impossible', (res.data && res.data.message) || 'Connectez-vous avec Google.');
+                return;
+            }
+
+            console.warn('handleArtistSpace — serveur indisponible :', res.message);
+            ArkylAttenteArtiste.fail('Impossible d’ouvrir votre espace pour le moment',
+                'Vérifiez votre connexion internet, puis réessayez.', handleArtistSpace);
         }
 
         // Connexion rapide pour les artistes existants
@@ -1458,7 +1705,20 @@ function safeUrl(value) {
                 : `🚪 Se déconnecter?\n\nVous êtes actuellement connecté comme ${userType}: ${userName}\n\nCliquez OK pour vous déconnecter.`;
             
             if (!confirm(confirmMessage)) return;
-            
+
+            _arkylFinSessionLocale();
+            updateAuthUI();
+            showToast('👋 Déconnecté avec succès - À bientôt!');
+
+            // Hide user menu
+            document.getElementById('userMenuDropdown').classList.remove('show');
+
+            // Navigate to home page
+            navigateTo('home');
+        }
+
+        /** Ferme la session sur cet appareil (sans question) : jeton, compte, caches, mode artiste. */
+        function _arkylFinSessionLocale() {
             // Déconnecter de Google
             if (typeof google !== 'undefined' && google.accounts && google.accounts.id) {
                 google.accounts.id.disableAutoSelect();
@@ -1515,16 +1775,26 @@ function safeUrl(value) {
             if (artistSpace && artistSpace.style.display !== 'none') {
                 switchToClientMode();
             }
-            
-            updateAuthUI();
-            showToast('👋 Déconnecté avec succès - À bientôt!');
-            
-            // Hide user menu
-            document.getElementById('userMenuDropdown').classList.remove('show');
-            
-            // Navigate to home page
-            navigateTo('home');
         }
+
+        // Session refusée par le serveur (jeton expiré, ou signé avant une mise à jour du serveur) :
+        // on ferme la session sur cet appareil et on propose de se reconnecter avec Google,
+        // au lieu de laisser la personne « connectée » avec des appels qui échouent tous.
+        window.addEventListener('arkyl-session-expired', () => {
+            if (!currentUser) return;
+            try {
+                _arkylFinSessionLocale();
+                updateAuthUI();
+                const dd = document.getElementById('userMenuDropdown');
+                if (dd) dd.classList.remove('show');
+            } catch (e) {
+                console.warn('Fin de session :', e);
+            }
+            // Proposition « Continuer avec Google » (One Tap) quand le navigateur le permet
+            try {
+                if (typeof google !== 'undefined' && google.accounts && google.accounts.id) google.accounts.id.prompt();
+            } catch (_) { /* le bouton Google reste affiché en haut */ }
+        });
 
         function updateAuthUI() {
             if (window.ArkylMessages) setTimeout(() => window.ArkylMessages.refresh(), 300);   // messages du compte connecté
@@ -10176,6 +10446,12 @@ function safeUrl(value) {
             // ⭐ Charger le bon slot de données pour cet artiste
             const artistId = currentUser?.id || currentUser?.googleId || currentUser?.email || 'default';
             db.switchArtist(artistId);
+            // Les œuvres et les chiffres viennent du SERVEUR : l'ancienne copie gardée dans ce navigateur
+            // (parfois issue d'une ancienne base) n'est plus affichée. « … » en attendant la réponse.
+            db.artworks = [];
+            _artworksPending = true;
+            _artworksFailed  = false;
+            _dashServerSales = null;
 
             hydrateProfile();
             showArtistSection('dashboard');
@@ -10193,6 +10469,10 @@ function safeUrl(value) {
 
         // ⭐ Flag global : true pendant le chargement serveur, false après
         let _artworksLoading = false;
+        // true tant que le serveur n'a pas donné la liste (requête ou nouvel essai en cours)
+        let _artworksPending = false;
+        // true si le serveur n'a pas répondu après tous les essais
+        let _artworksFailed = false;
 
         // ⭐ Pagination des œuvres artiste (évite de charger >1MB d'un coup)
         const _ARTWORKS_PER_PAGE = 20;
@@ -10205,6 +10485,7 @@ function safeUrl(value) {
             const artistServerId = currentUser?.id || currentUser?.googleId || currentUser?.email;
             if (!currentUser || !artistServerId || String(artistServerId) === 'undefined' || String(artistServerId) === 'null') {
                 console.warn('⚠️ loadArtistArtworksFromServer: artist_id manquant, chargement annulé');
+                _artworksPending = false;
                 return;
             }
 
@@ -10229,9 +10510,11 @@ function safeUrl(value) {
                     + `&t=${Date.now()}`;
 
                 const resp = await fetch(url);
-                const result = await resp.json();
+                let result = null;
+                try { result = await resp.json(); } catch (_) { /* page d'erreur pendant le réveil du serveur */ }
 
-                if (result.success && result.data && result.data.length > 0) {
+                if (result && result.success && Array.isArray(result.data)) {
+                    // Réponse du serveur = la vérité, y compris « aucune œuvre »
                     console.log(`✅ ${result.data.length} œuvres reçues (offset=${_artworksOffset})`);
                     _artworksRetryCount = 0;
 
@@ -10258,43 +10541,50 @@ function safeUrl(value) {
                         _artworksHasMore = false;
                     }
 
-                    // Rafraîchir si déjà sur la section œuvres
-                    const artSection = document.getElementById('artworksSection');
-                    if (artSection && artSection.classList.contains('active')) renderArtworks();
-                    const dashSection = document.getElementById('dashboardSection');
-                    if (dashSection && dashSection.classList.contains('active')) updateDashboard();
-
+                    // Remplace l'ancienne copie locale (qui pouvait venir d'une ancienne base)
+                    db._save('artist_artworks', db.artworks);
+                    _artworksPending = false;
+                    _artworksFailed  = false;
+                    _artistRefreshSections();
                 } else {
-                    // ⭐ FIX : L'API retourne data:[] mais NE PAS effacer les œuvres existantes
-                    // Cause : Render.com (hébergement gratuit) se met en veille → répond vide
-                    if (db.artworks.length === 0) {
-                        // Tenter un rechargement automatique (cold start Render.com)
-                        if (_artworksRetryCount < _ARTWORKS_MAX_RETRY) {
-                            _artworksRetryCount++;
-                            const delai = _artworksRetryCount * 4000; // 4s, 8s, 12s
-                            console.log(`🔄 Aucune œuvre reçue — retry ${_artworksRetryCount}/${_ARTWORKS_MAX_RETRY} dans ${delai/1000}s (serveur en cours de réveil)`);
-                            setTimeout(() => loadArtistArtworksFromServer(false), delai);
-                        } else {
-                            // Vraiment aucune œuvre après plusieurs tentatives
-                            _artworksRetryCount = 0;
-                            _artworksHasMore = false;
-                            renderArtworks();
-                        }
-                    } else {
-                        // On a déjà des œuvres en mémoire — conserver, ne pas écraser
-                        _artworksHasMore = false;
-                        console.warn('⚠️ API retourne 0 artwork mais db.artworks a des données — conservation des données existantes');
-                    }
+                    // Erreur du serveur (réveil en cours, base momentanément injoignable…) : nouvel essai
+                    console.warn('⚠️ Liste des œuvres indisponible :', (result && (result.message || result.error)) || ('HTTP ' + resp.status));
+                    _artworksScheduleRetry();
                 }
             } catch(e) {
-                // ⭐ FIX : Serveur injoignable (Render.com en veille, réseau coupé...)
-                // NE JAMAIS effacer db.artworks sur une erreur réseau !
-                console.error('❌ Erreur loadArtistArtworksFromServer (données conservées):', e);
-                showToast('⚠️ Serveur momentanément indisponible — données conservées en mémoire');
+                // Serveur injoignable (Render.com en veille, réseau coupé...) : nouvel essai
+                console.error('❌ Erreur loadArtistArtworksFromServer :', e);
+                _artworksScheduleRetry();
             } finally {
                 _artworksLoading = false;
                 renderArtworks();
             }
+        }
+
+        /** Nouvel essai (4 s, 8 s, 12 s) ; après le dernier, « — » dans le tableau de bord et un message. */
+        function _artworksScheduleRetry() {
+            if (_artworksRetryCount < _ARTWORKS_MAX_RETRY) {
+                _artworksRetryCount++;
+                const delai = _artworksRetryCount * 4000;
+                console.log(`🔄 Nouvel essai ${_artworksRetryCount}/${_ARTWORKS_MAX_RETRY} dans ${delai/1000}s (serveur en cours de réveil)`);
+                _artworksPending = true;
+                setTimeout(() => loadArtistArtworksFromServer(false), delai);
+                return;
+            }
+            _artworksRetryCount = 0;
+            _artworksPending = false;
+            _artworksFailed  = true;
+            _artworksHasMore = true;   // un prochain chargement pourra réessayer
+            showToast('⚠️ Vos œuvres n\'ont pas pu être chargées. Réessayez dans un instant.');
+            _artistRefreshSections();
+        }
+
+        /** Rafraîchit la section affichée (œuvres / tableau de bord) après un chargement. */
+        function _artistRefreshSections() {
+            const artSection = document.getElementById('artworksSection');
+            if (artSection && artSection.classList.contains('active')) renderArtworks();
+            const dashSection = document.getElementById('dashboardSection');
+            if (dashSection && dashSection.classList.contains('active')) updateDashboard();
         }
 
         // Charger la page suivante d'œuvres (appelable depuis un bouton "Voir plus")
@@ -10404,17 +10694,22 @@ function safeUrl(value) {
         }
 
         // ==================== DASHBOARD ====================
+        // Ventes du serveur gardées pendant la visite (évite « … » à chaque rafraîchissement)
+        let _dashServerSales = null;
+
         async function updateDashboard() {
-            // Ensure db.sales is an array (fallback local)
-            if (!Array.isArray(db.sales)) {
-                db.sales = [];
-                db._save('artist_sales', db.sales);
+            // Œuvres : nombre donné par le serveur (« … » pendant le chargement, « — » s'il ne répond pas)
+            const totalEl = document.getElementById('totalArtworks');
+            if (totalEl) totalEl.textContent = _artworksPending ? '…' : (_artworksFailed ? '—' : String(db.artworks.length));
+
+            const revEl   = document.getElementById('totalRevenue');
+            const salesEl = document.getElementById('totalSales');
+            if (!_dashServerSales) {
+                if (revEl)   revEl.textContent = '…';
+                if (salesEl) salesEl.textContent = '…';
             }
 
-            document.getElementById('totalArtworks').textContent = db.artworks.length;
-
             // Abonnés de l'artiste (vrai nombre, depuis le serveur)
-            // (le tableau de bord existe en deux exemplaires dans la page : on remplit les deux)
             const followersEls = document.querySelectorAll('[id="followersCount"]');
             if (followersEls.length && currentUser && (currentUser.artistName || currentUser.name)) {
                 fetch(`${FOLLOW_API}?action=status&artist_name=${encodeURIComponent(currentUser.artistName || currentUser.name)}&t=${Date.now()}`)
@@ -10426,40 +10721,46 @@ function safeUrl(value) {
                     .catch(() => {});
             }
 
-            // ⭐ FIX : Charger les vraies ventes depuis le serveur
-            let serverSales = [];
+            // Ventes : uniquement celles du serveur (plus de repli sur d'anciennes données locales)
+            let serverSales = null;
             try {
                 const artistId = currentUser?.id || db.artistId;
-                const resp = await fetch(`/api_commandes.php?action=list&artist_id=${artistId}`);
+                const resp = await fetch(`/api_commandes.php?action=list&artist_id=${encodeURIComponent(artistId)}`);
                 const json = await resp.json();
                 if (json.success && Array.isArray(json.orders)) {
                     serverSales = json.orders.filter(o => o.status !== 'annulée');
+                    _dashServerSales = serverSales;
                 }
             } catch(e) {
-                console.warn('⚠️ Impossible de charger les commandes serveur, fallback local');
+                console.warn('⚠️ Impossible de charger les commandes serveur');
             }
+            const sales = serverSales || _dashServerSales;   // null : le serveur n'a pas encore répondu
 
-            // Calculer le revenu depuis les commandes serveur si disponibles, sinon local
-            if (serverSales.length > 0) {
-                const rev = serverSales.reduce((sum, o) => {
+            if (sales) {
+                const rev = sales.reduce((sum, o) => {
                     // Utiliser artist_payout si dispo, sinon 65% du total (hors livraison)
                     const payout = parseFloat(o.artist_payout || 0) || parseFloat(o.total || 0) * 0.65;
                     return sum + payout;
                 }, 0);
-                document.getElementById('totalRevenue').textContent = formatPrice(rev);
-                document.getElementById('totalSales').textContent = serverSales.length;
+                if (revEl)   revEl.textContent = formatPrice(rev);
+                if (salesEl) salesEl.textContent = sales.length;
             } else {
-                // Fallback local
-                const rev = db.sales.reduce((s, sale) => s + sale.price, 0);
-                document.getElementById('totalRevenue').textContent = formatPrice(rev);
-                document.getElementById('totalSales').textContent = db.sales.length;
+                if (revEl)   revEl.textContent = '—';
+                if (salesEl) salesEl.textContent = '—';
             }
 
             // Activité récente
             const recentActivityEl = document.getElementById('recentActivity');
-            const salesSource = serverSales.length > 0 ? serverSales : db.sales;
+            if (!recentActivityEl) return;
+            const salesList = sales || [];
 
-            if (db.artworks.length === 0 && salesSource.length === 0) {
+            if (_artworksPending && salesList.length === 0) {
+                recentActivityEl.innerHTML = `
+                    <p style="opacity:0.6;line-height:1.8;text-align:center;">Chargement de votre activité…</p>`;
+            } else if (_artworksFailed && !sales) {
+                recentActivityEl.innerHTML = `
+                    <p style="opacity:0.6;line-height:1.8;text-align:center;">Votre activité n’a pas pu être chargée. Réessayez dans un instant.</p>`;
+            } else if (db.artworks.length === 0 && salesList.length === 0) {
                 recentActivityEl.innerHTML = `
                     <p style="opacity:0.6;line-height:1.8;text-align:center;">
                         🎨 Aucune activité pour le moment<br>
@@ -10470,19 +10771,13 @@ function safeUrl(value) {
 
                 const recentArtworks = db.artworks.slice(-3).reverse();
                 recentArtworks.forEach(a => {
-                    activities.push(`✅ Œuvre "${a.title}" publiée`);
+                    activities.push(`✅ Œuvre "${escapeHtml(a.title)}" publiée`);
                 });
 
-                if (serverSales.length > 0) {
-                    serverSales.slice(0, 3).forEach(o => {
-                        const montant = parseFloat(o.artist_payout || 0) || parseFloat(o.total || 0) * 0.65;
-                        activities.push(`💰 Commande #${o.order_number} — ${formatPrice(montant)}`);
-                    });
-                } else {
-                    db.sales.slice(-3).reverse().forEach(s => {
-                        activities.push(`💰 Vente : "${s.artwork}" — ${formatPrice(s.price)}`);
-                    });
-                }
+                salesList.slice(0, 3).forEach(o => {
+                    const montant = parseFloat(o.artist_payout || 0) || parseFloat(o.total || 0) * 0.65;
+                    activities.push(`💰 Commande #${escapeHtml(String(o.order_number || ''))} — ${formatPrice(montant)}`);
+                });
 
                 recentActivityEl.innerHTML = `
                     <p style="opacity:0.8;line-height:1.8;">
@@ -11190,7 +11485,7 @@ function safeUrl(value) {
             if (!db.artworks.length) {
                 // ⭐ FIX : Skeleton UNIQUEMENT si le chargement est en cours
                 // Avant : skeleton permanent si user connecté → boucle infinie
-                if (_artworksLoading) {
+                if (_artworksLoading || _artworksPending) {
                     showSkeletonLoader('artworksGrid', 6, 'grid');
                 } else {
                     c.innerHTML = "<p style=\"text-align:center;opacity:0.7;grid-column:1/-1;padding:40px;\">Aucune œuvre. Commencez à créer votre portfolio ! 🎨</p>";
@@ -13586,11 +13881,11 @@ function safeUrl(value) {
                     + '<div class="galerie-attente-barre"><span></span></div>';
             } else if (etape === 'long') {
                 el.innerHTML = '<div class="galerie-attente-titre">La galerie se prépare…</div>'
-                    + '<div class="galerie-attente-texte">La première ouverture peut prendre jusqu\'à une minute. Merci de patienter, les œuvres arrivent.</div>'
+                    + '<div class="galerie-attente-texte">Merci de patienter, les œuvres arrivent.</div>'
                     + '<div class="galerie-attente-barre"><span></span></div>';
             } else if (etape === 'base') {
                 el.innerHTML = '<div class="galerie-attente-titre">La galerie est momentanément indisponible</div>'
-                    + '<div class="galerie-attente-texte">Le serveur répond, mais n\'arrive pas à joindre la base des œuvres. Nouvel essai automatique…</div>'
+                    + '<div class="galerie-attente-texte">Nouvel essai automatique dans un instant…</div>'
                     + '<div class="galerie-attente-barre"><span style="width:100%;opacity:.45"></span></div>';
             } else if (etape === 'horsligne') {
                 grille.innerHTML = '';

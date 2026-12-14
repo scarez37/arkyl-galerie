@@ -296,7 +296,7 @@ function arkylClientIp(): string {
 
 function arkylEnsureThrottleTable(PDO $db): void {
     static $done = false;
-    if ($done) {
+    if ($done || arkylOnceDone('throttle_table')) {
         return;
     }
     $db->exec("CREATE TABLE IF NOT EXISTS login_attempts (
@@ -311,6 +311,7 @@ function arkylEnsureThrottleTable(PDO $db): void {
         // sans gravité : le schéma Supabase le fait déjà
     }
     $done = true;
+    arkylOnceMark('throttle_table');
 }
 
 function arkylThrottleKeys(string $email): array {

@@ -18,6 +18,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 }
 
 function ensureArtistsTable(PDO $db): void {
+    if (arkylOnceDone('artists_table')) {
+        return;
+    }
     $db->exec("
         CREATE TABLE IF NOT EXISTS artists (
             id            SERIAL PRIMARY KEY,
@@ -40,6 +43,7 @@ function ensureArtistsTable(PDO $db): void {
     arkylEnsureColumn($db, 'artists', 'phone', 'VARCHAR(50)');
     arkylEnsureColumn($db, 'artists', 'specialty', 'TEXT');
     arkylEnsureColumn($db, 'artists', 'password_hash', 'VARCHAR(255)');
+    arkylOnceMark('artists_table');
 }
 
 /** Cherche le compte artiste lié à un compte Google vérifié (par google_id, puis par e-mail). */
@@ -71,6 +75,11 @@ function artistPayload(array $artist, string $googleId = ''): array {
         'google_id'   => $googleId ?: ($artist['google_id'] ?? ''),
         'role'        => 'artist',
     ];
+}
+
+// Jeton vérifié AVANT d'ouvrir la base : une session expirée reçoit sa réponse (401) tout de suite.
+if (in_array($_GET['action'] ?? '', ['login_google', 'register'], true)) {
+    arkylRequireAuth();
 }
 
 try {

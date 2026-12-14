@@ -24,7 +24,7 @@ const ARKYL_PUSH_HOSTS = [
 
 function arkylPushEnsureTables(PDO $db): void {
     static $done = false;
-    if ($done) {
+    if ($done || arkylOnceDone('push_tables')) {
         return;
     }
     $db->exec("CREATE TABLE IF NOT EXISTS app_settings (
@@ -40,6 +40,7 @@ function arkylPushEnsureTables(PDO $db): void {
         last_success_at TIMESTAMPTZ)");
     $db->exec("CREATE INDEX IF NOT EXISTS idx_push_user_keys ON push_subscriptions USING GIN (user_keys)");
     $done = true;
+    arkylOnceMark('push_tables');
 }
 
 /** Clé publique EC P-256 brute (65 octets, 0x04‖x‖y) → PEM utilisable par openssl. */

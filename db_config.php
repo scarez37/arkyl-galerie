@@ -20,6 +20,33 @@
 //   encodez-le en URL (ex. @ → %40).
 // ===================================================================
 
+if (!function_exists('arkylOnceDone')) {
+
+    /**
+     * Vérifications de structure (CREATE TABLE / ADD COLUMN IF NOT EXISTS) : une fois par démarrage.
+     *
+     * Chaque vérification est un aller-retour vers la base. Le serveur (Render) et la base
+     * (Supabase) étant éloignés, les répéter à CHAQUE requête ajoutait plusieurs secondes
+     * à l'ouverture de l'espace artiste, des commandes, des messages…
+     * Usage, en tête d'une fonction « ensure » :
+     *     if (arkylOnceDone('cle')) return;   …vérifications…   arkylOnceMark('cle');
+     * Le marqueur n'est posé qu'après succès ; il vit dans le dossier temporaire du serveur,
+     * vidé à chaque redémarrage ou redéploiement (donc après chaque mise à jour du code).
+     */
+    function arkylOnceFile(string $key): string {
+        $id = $GLOBALS['ARKYL_DB_ID'] ?? 'db';
+        return rtrim(sys_get_temp_dir(), '/') . '/arkyl_once_' . $id . '_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $key);
+    }
+
+    function arkylOnceDone(string $key): bool {
+        return @is_file(arkylOnceFile($key));
+    }
+
+    function arkylOnceMark(string $key): void {
+        @touch(arkylOnceFile($key));
+    }
+}
+
 if (!function_exists('getDatabase')) {
 
     /**
@@ -69,6 +96,8 @@ if (!function_exists('getDatabase')) {
         }
 
         $dsn = "pgsql:host=$host;port=$port;dbname=$dbname;sslmode=$sslmode";
+        // Identité de la base (sans mot de passe) : sert aux marqueurs d'arkylOnceDone()
+        $GLOBALS['ARKYL_DB_ID'] = substr(md5("$host|$port|$dbname|$user"), 0, 12);
 
         $options = [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,

@@ -7849,7 +7849,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 + `<svg class="artist-chip-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
         }
 
-        /** Styles du nom d'artiste cliquable et du profil (injectés : style.css peut être en cache). */
+        /** Styles des cartes (nom d'artiste, prix, panier) et du profil (injectés : style.css peut être en cache). */
         function _arkylArtistUiStyle() {
             if (document.getElementById('arkylArtistUiStyle')) return;
             const st = document.createElement('style');
@@ -7871,6 +7871,12 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 'background:rgba(36,22,14,.28);color:#f2c25c;font-size:13px;font-weight:700;white-space:nowrap;}',
                 '.jm-artist:hover{text-decoration:none!important;}',
                 '.jm-artist:hover .jm-artist-go{background:rgba(36,22,14,.45);}',
+                '.product-footer{flex-wrap:wrap;gap:6px;}',
+                '.product-price{font:800 14px/1.1 Poppins,"Helvetica Neue",Arial,sans-serif!important;color:#3a1c0b!important;white-space:nowrap;}',
+                '.add-cart-btn{background:linear-gradient(135deg,#f6d27a,#d4a055)!important;border:none!important;color:#2e1a0c!important;',
+                'font:800 11.5px/1 Poppins,"Helvetica Neue",Arial,sans-serif!important;padding:6px 11px!important;border-radius:999px!important;',
+                'box-shadow:0 3px 10px rgba(90,40,10,.28)!important;}',
+                '.add-cart-btn.cart-added{background:#3a1c0b!important;color:#f6d27a!important;}',
                 '.follow-artist-btn{min-width:190px;padding:13px 28px!important;border-radius:999px!important;border:none!important;',
                 'background:linear-gradient(135deg,#f6d27a,#d4a055)!important;color:#2e1a0c!important;',
                 'font:800 16px/1 Poppins,"Helvetica Neue",Arial,sans-serif!important;letter-spacing:.02em;',

@@ -730,6 +730,75 @@ function safeUrl(value) {
             const uid = currentUser?.id || currentUser?.googleId || currentUser?.email || 'default';
             return `arkyl_artist_account_${uid}`;
         }
+
+        /**
+         * Profil artiste reçu du SERVEUR (connexion à l'Espace Artiste, inscription) : il remplace
+         * la copie gardée dans ce téléphone, qui pouvait dater d'un ancien compte ou d'une ancienne base.
+         */
+        function _arkylEnregistrerProfilServeur(d) {
+            if (!currentUser || !d) return null;
+            const prev = getArtistAccount() || {};
+            const spec = Array.isArray(d.specialty) ? d.specialty
+                : String(d.specialty || '').split(',').map(x => x.trim()).filter(Boolean);
+            const acc = {
+                id:          d.user_id ? String(d.user_id) : (prev.id || ''),
+                name:        d.artist_name || d.user_name || currentUser.name || 'Artiste',
+                email:       d.user_email || currentUser.email || '',
+                phone:       d.phone || '',
+                country:     d.country || '',
+                bio:         d.bio || '',
+                specialty:   spec,
+                website:     d.website || '',
+                social:      d.social || '',
+                avatar:      d.avatar || '',
+                avatarStyle: d.avatar_style || prev.avatarStyle || 'slices',
+                syncedAt:    Date.now()
+            };
+            safeStorage.set(artistAccountKey(), acc);
+            const uid = currentUser.id || currentUser.googleId;
+            if (uid) safeStorage.set(`arkyl_artist_account_${uid}`, acc);
+            [acc.email, currentUser.email].forEach(em => {
+                if (em) safeStorage.set(`arkyl_artist_account_email_${String(em).toLowerCase()}`, acc);
+            });
+            return acc;
+        }
+
+        /** Aucun compte artiste sur le serveur pour ce compte : l'ancienne copie du téléphone est oubliée. */
+        function _arkylOublierProfilLocal() {
+            if (!currentUser) return;
+            const uid = currentUser.id || currentUser.googleId;
+            if (uid) safeStorage.remove(`arkyl_artist_account_${uid}`);
+            safeStorage.remove(artistAccountKey());
+            if (currentUser.email) safeStorage.remove(`arkyl_artist_account_email_${currentUser.email.toLowerCase()}`);
+            const legacy = safeStorage.get('arkyl_artist_account', null);
+            if (legacy && ((legacy.email && currentUser.email && legacy.email.toLowerCase() === currentUser.email.toLowerCase()) || (uid && legacy.id === uid))) {
+                safeStorage.remove('arkyl_artist_account');
+            }
+        }
+
+        /** Relit le profil sur le serveur si la copie locale n'a pas été mise à jour récemment. */
+        async function _arkylRafraichirProfilArtiste() {
+            const acc = getArtistAccount();
+            if (acc && acc.syncedAt && Date.now() - acc.syncedAt < 120000) return;
+            const aid = currentUser && (currentUser.artist_id || currentUser.user_id);
+            if (!aid) return;
+            try {
+                const r = await fetch('/api_modifier_profil.php?artist_id=' + encodeURIComponent(aid), { cache: 'no-store' });
+                const d = await r.json();
+                const a = d && d.success && d.artist;
+                // E-mail vide = le serveur ne reconnaît pas le propriétaire : on garde ce qu'on a
+                if (!a || !a.email || !currentUser) return;
+                _arkylEnregistrerProfilServeur({
+                    user_id: a.id, artist_name: a.name, user_email: a.email, phone: a.phone, country: a.country,
+                    bio: a.bio, specialty: a.specialty, website: a.website, social: a.social,
+                    avatar: a.avatar, avatar_style: a.avatar_style
+                });
+                currentUser.artistName = a.name || currentUser.artistName;
+                safeStorage.set('arkyl_current_user', currentUser);
+                const space = document.getElementById('artistSpace');
+                if (space && getComputedStyle(space).display !== 'none') hydrateProfile(true);
+            } catch (e) { /* réseau : le profil affiché reste celui de la connexion */ }
+        }
         document.addEventListener('DOMContentLoaded', () => {
 
             // ── DÉTECTION RETOUR STRIPE — EN PREMIER AVANT TOUT ─────────
@@ -1183,6 +1252,11 @@ function safeUrl(value) {
                 // Un ancien profil gardé dans ce navigateur (ancienne base de données) ne suffit plus.
                 isArtist = !!(session.user && session.user.isArtist);
                 artistName = isArtist ? (session.user.artist_name || artistName) : null;
+                if (!isArtist && session.user) {
+                    // Pas de compte artiste en base : l'ancien profil gardé dans ce téléphone est oublié
+                    safeStorage.remove(userKey);
+                    safeStorage.remove(emailKey);
+                }
                 
                 // Créer les données utilisateur à partir du profil Google
                 const userData = {
@@ -1514,17 +1588,8 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 currentUser.artistName  = data.artist_name;
                 currentUser.role        = 'artist';
                 safeStorage.set('arkyl_current_user', currentUser);
-                // Nouvel appareil (ou navigateur vidé) : profil affiché d'après le serveur
-                if (!getArtistAccount()) {
-                    safeStorage.set(artistAccountKey(), {
-                        name: data.artist_name || data.user_name || currentUser.name || 'Artiste',
-                        email: data.user_email || currentUser.email || '',
-                        avatar: data.avatar || '',
-                        country: data.country || '',
-                        bio: '',
-                        specialty: []
-                    });
-                }
+                // Profil affiché = celui du serveur (plus jamais une ancienne copie gardée dans le téléphone)
+                _arkylEnregistrerProfilServeur(data);
                 ArkylAttenteArtiste.hide();
                 switchToArtistMode();
                 return;
@@ -1541,6 +1606,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     if (currentUser.role === 'artist') delete currentUser.role;
                     safeStorage.set('arkyl_current_user', currentUser);
                 }
+                _arkylOublierProfilLocal();
                 ArkylAttenteArtiste.hide();
                 openArtistRegistration();
                 return;
@@ -10031,6 +10097,11 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 currentUser.artist_id   = result.user_id;
                 currentUser.role        = 'artist';
                 safeStorage.set('arkyl_current_user', currentUser);
+                // Le profil affiché devient celui qui vient d'être enregistré (et non une ancienne copie du téléphone)
+                _arkylEnregistrerProfilServeur(Object.assign(
+                    { artist_name: name, user_email: email, phone, bio, specialty, country, avatar: avatar || '' },
+                    result
+                ));
                 console.log('✅ Compte artiste créé en BDD, lié à Google:', google_id);
 
                 // ── Afficher l'étape succès ──────────────────────────
@@ -10062,12 +10133,14 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     });
                     const data = await r.json();
                     if (data.success) {
+                        if (data.token) window.ArkylAPI.setToken(data.token, data.expires_in);
                         currentUser.isArtist   = true;
                         currentUser.user_id    = data.user_id;
                         currentUser.artist_id  = data.user_id;
                         currentUser.artistName = data.artist_name;
                         currentUser.role       = 'artist';
                         safeStorage.set('arkyl_current_user', currentUser);
+                        _arkylEnregistrerProfilServeur(data);
                     }
                 } catch(e) { console.warn('goToArtistSpace check:', e); }
             }
@@ -10473,6 +10546,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             _dashServerSales = null;
 
             hydrateProfile();
+            _arkylRafraichirProfilArtiste();
             showArtistSection('dashboard');
             window.scrollTo(0,0);
             // Charger les œuvres depuis le serveur (source de vérité)

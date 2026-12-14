@@ -9,6 +9,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(200); ob_end_
 require_once __DIR__ . '/db_config.php';
 
 function ensureColumns($db) {
+    if (arkylOnceDone('profile_columns')) {
+        return;   // déjà vérifié depuis le démarrage du serveur
+    }
     // ⭐ FIX Bug 1 : Travailler sur la table 'artists' (pas 'users')
     // api_connexion.php insère dans 'artists' → c'est la source de vérité
     $cols = [
@@ -21,8 +24,12 @@ function ensureColumns($db) {
         "ALTER TABLE artists ADD COLUMN IF NOT EXISTS website      VARCHAR(500)",
         "ALTER TABLE artists ADD COLUMN IF NOT EXISTS social       VARCHAR(500)",
     ];
+    $ok = true;
     foreach ($cols as $sql) {
-        try { $db->exec($sql); } catch (Exception $e) { /* ignore si colonne existe déjà */ }
+        try { $db->exec($sql); } catch (Exception $e) { $ok = false; /* colonne déjà là, ou base momentanément indisponible */ }
+    }
+    if ($ok) {
+        arkylOnceMark('profile_columns');
     }
 }
 
@@ -196,10 +203,12 @@ try {
         : array_filter(array_map('trim', explode(',', (string) $specialty)))
     );
 
-    $setClause = "name = :name, email = :email, phone = :phone, country = :country,
+    // « artist_name » suit le nom : c'est lui que la connexion renvoie (avant, il gardait l'ancien nom)
+    $setClause = "name = :name, artist_name = :aname, email = :email, phone = :phone, country = :country,
                   specialty = :specialty, bio = :bio, website = :website, social = :social";
     $params = [
         ':name'      => $name,
+        ':aname'     => $name,
         ':email'     => $email,
         ':phone'     => $phone,
         ':country'   => $country,

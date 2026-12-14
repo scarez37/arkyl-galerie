@@ -27,6 +27,15 @@ try {
     // L'œuvre est publiée au nom du compte connecté (jamais d'artiste par défaut)
     $artist_id   = !empty($data['artist_id']) ? arkylActorId($data['artist_id'], false) : (arkylArtistId($authO) ?? (string) $authO['sub']);
     $artist_name = !empty($data['artist_name']) ? $data['artist_name'] : "Artiste Inconnu";
+    // Un artiste publie sous le nom de SON compte en base (jamais une ancienne copie gardée dans le téléphone)
+    if (!arkylIsAdmin($authO) && arkylArtistId($authO) !== null) {
+        $nm = $db->prepare("SELECT COALESCE(NULLIF(TRIM(name), ''), artist_name) FROM artists WHERE id::text = :id");
+        $nm->execute([':id' => (string) arkylArtistId($authO)]);
+        $dbName = trim((string) ($nm->fetchColumn() ?: ''));
+        if ($dbName !== '') {
+            $artist_name = $dbName;
+        }
+    }
     $technique   = !empty($data['technique'])   ? $data['technique']   : 'Non spécifiée';
 
     // Gérer l'image (accepte 'image_url', 'image' ou 'photo')

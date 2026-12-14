@@ -64,16 +64,48 @@ function findArtistForGoogle(PDO $db, string $sub, string $email): ?array {
     return $a ?: null;
 }
 
+/** Nom affiché de l'artiste : « name » est celui que la modification du profil tient à jour. */
+function arkylArtistShownName(array $artist): string {
+    $n = trim((string) ($artist['name'] ?? ''));
+    return $n !== '' ? $n : trim((string) ($artist['artist_name'] ?? ''));
+}
+
+/** Spécialités enregistrées en JSON (profil) ou « a, b » (inscription) → tableau. */
+function arkylSpecialtyList($raw): array {
+    if (is_array($raw)) {
+        return array_values($raw);
+    }
+    $raw = trim((string) $raw);
+    if ($raw === '') {
+        return [];
+    }
+    $d = json_decode($raw, true);
+    if (is_array($d)) {
+        return array_values(array_filter(array_map('strval', $d), 'strlen'));
+    }
+    return array_values(array_filter(array_map('trim', explode(',', $raw)), 'strlen'));
+}
+
+/**
+ * Profil complet du compte artiste, renvoyé à son propriétaire (connexion, inscription) :
+ * le site l'affiche tel quel, au lieu d'une ancienne copie gardée dans le téléphone.
+ */
 function artistPayload(array $artist, string $googleId = ''): array {
     return [
-        'user_id'     => (string) $artist['id'],
-        'user_name'   => $artist['name']        ?? '',
-        'user_email'  => $artist['email']       ?? '',
-        'artist_name' => $artist['artist_name'] ?? $artist['name'] ?? '',
-        'avatar'      => $artist['avatar']      ?? '',
-        'country'     => $artist['country']     ?? "Côte d'Ivoire",
-        'google_id'   => $googleId ?: ($artist['google_id'] ?? ''),
-        'role'        => 'artist',
+        'user_id'      => (string) $artist['id'],
+        'user_name'    => $artist['name']        ?? '',
+        'user_email'   => $artist['email']       ?? '',
+        'artist_name'  => arkylArtistShownName($artist),
+        'avatar'       => $artist['avatar']      ?? '',
+        'avatar_style' => $artist['avatar_style'] ?? 'slices',
+        'country'      => $artist['country']     ?? "Côte d'Ivoire",
+        'phone'        => $artist['phone']       ?? '',
+        'bio'          => $artist['bio']         ?? '',
+        'specialty'    => arkylSpecialtyList($artist['specialty'] ?? ''),
+        'website'      => $artist['website']     ?? '',
+        'social'       => $artist['social']      ?? '',
+        'google_id'    => $googleId ?: ($artist['google_id'] ?? ''),
+        'role'         => 'artist',
     ];
 }
 
@@ -110,7 +142,7 @@ try {
                 'isAdmin'     => $claims['adm'],
                 'isArtist'    => (bool) $artist,
                 'artist_id'   => $artist ? (string) $artist['id'] : null,
-                'artist_name' => $artist ? ($artist['artist_name'] ?? $artist['name']) : null,
+                'artist_name' => $artist ? arkylArtistShownName($artist) : null,
             ],
         ], JSON_UNESCAPED_UNICODE);
 
@@ -167,7 +199,8 @@ try {
                         ':b' => $bio, ':s' => $specialty, ':c' => $country, ':av' => $avatar]);
         $newId  = (string) $stmt->fetchColumn();
         $artist = ['id' => $newId, 'name' => $name, 'artist_name' => $artist_name, 'email' => $email,
-                   'avatar' => $avatar, 'country' => $country, 'google_id' => $google_id];
+                   'avatar' => $avatar, 'country' => $country, 'google_id' => $google_id,
+                   'phone' => $phone, 'bio' => $bio, 'specialty' => $specialty];
 
         echo json_encode(array_merge(
             ['success' => true, 'message' => 'Compte artiste créé avec succès !'],

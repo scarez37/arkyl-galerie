@@ -42,6 +42,7 @@
             if (!token) return;
             write(TOKEN_KEY, token);
             write(EXPIRES_KEY, String(Date.now() + (expiresInSeconds || 2592000) * 1000));
+            expiredNotified = false;   // nouvelle session : une future expiration sera de nouveau signalée
         },
         clearToken: function () {
             remove(TOKEN_KEY);
@@ -99,7 +100,7 @@
 
     window.addEventListener('arkyl-session-expired', function () {
         if (typeof window.showToast === 'function') {
-            window.showToast('⚠️ Votre session a expiré. Reconnectez-vous.');
+            window.showToast('🔐 Merci de vous reconnecter avec Google (bouton en haut de la page).');
         }
     });
 })();

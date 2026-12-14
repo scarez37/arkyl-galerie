@@ -21,6 +21,9 @@ if (!function_exists('COALESCE_str')) {
  * Appelée avant chaque INSERT pour éviter les erreurs de colonne manquante.
  */
 function ensureNotificationsTable($db) {
+    if (function_exists('arkylOnceDone') && arkylOnceDone('artist_notifications')) {
+        return;
+    }
     // Création complète (avec colonne 'type')
     $db->exec("
         CREATE TABLE IF NOT EXISTS artist_notifications (
@@ -40,6 +43,9 @@ function ensureNotificationsTable($db) {
     try {
         $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'");
     } catch (Exception $e) { /* colonne déjà présente */ }
+    if (function_exists('arkylOnceMark')) {
+        arkylOnceMark('artist_notifications');
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════

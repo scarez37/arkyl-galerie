@@ -374,7 +374,7 @@ function arkylLivLienCarte(string $gps): string {
  */
 function arkylLivEnsureTables(PDO $db): void {
     static $done = false;
-    if ($done) {
+    if ($done || arkylOnceDone('liv_tables')) {
         return;
     }
     $db->exec("CREATE TABLE IF NOT EXISTS checkout_livraison (
@@ -399,6 +399,7 @@ function arkylLivEnsureTables(PDO $db): void {
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS $col $ddl");
             }
         }
+        arkylOnceMark('liv_tables');   // seulement si la table des commandes existait
     }
     $done = true;
 }

@@ -94,6 +94,7 @@ function handleApiGet() {
             // ── Migration de sécurité : s'assurer que les colonnes existent ──
             // (au cas où fix_orders_table.php n'a pas encore été exécuté en production)
             try {
+              if (!arkylOnceDone('orders_list_cols')) {
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS artist_id VARCHAR(255)");
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_name VARCHAR(255)");
                 $db->exec("ALTER TABLE orders ADD COLUMN IF NOT EXISTS user_email VARCHAR(255)");
@@ -105,6 +106,8 @@ function handleApiGet() {
                 $db->exec("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS artist_id VARCHAR(255)");
                 arkylEnsureOrderColumns($db);
                 arkylLivEnsureTables($db);
+                arkylOnceMark('orders_list_cols');
+              }
             } catch (Exception $migEx) {
                 error_log('Migration auto orders: ' . $migEx->getMessage());
             }
@@ -266,7 +269,8 @@ function handleApiGet() {
                 return;
             }
 
-            // Créer la table notifications si elle n'existe pas encore
+            // Créer la table notifications si elle n'existe pas encore (une fois par démarrage)
+            if (!arkylOnceDone('artist_notifications')) {
             $db->exec("
                 CREATE TABLE IF NOT EXISTS artist_notifications (
                     id           SERIAL PRIMARY KEY,
@@ -283,6 +287,8 @@ function handleApiGet() {
             ");
             // Migration: ajouter colonne type si absente (tables créées avant ce fix)
             try { $db->exec("ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'"); } catch (Exception $e) {}
+            arkylOnceMark('artist_notifications');
+            }
 
             // ✅ FIX : chercher par artist_id OU artist_name
             $where  = [];
@@ -499,7 +505,8 @@ function handleApiPost() {
     try {
         $db = getDatabase();
 
-        // ── Création des tables (si BDD vierge après perte Render) ────
+        // ── Création des tables (si BDD vierge après perte Render) — une fois par démarrage ────
+        if (!arkylOnceDone('orders_schema_post')) {
         $db->exec("
             CREATE TABLE IF NOT EXISTS orders (
                 id                  SERIAL PRIMARY KEY,
@@ -604,11 +611,16 @@ function handleApiPost() {
             )",
             "ALTER TABLE artist_notifications ADD COLUMN IF NOT EXISTS type VARCHAR(100) DEFAULT 'new_order'",
         ];
+        $migOk = true;
         foreach ($migrations as $sql) {
-            try { $db->exec($sql); } catch (Exception $e) {}
+            try { $db->exec($sql); } catch (Exception $e) { $migOk = false; }
         }
         arkylEnsureOrderColumns($db);
         arkylLivEnsureTables($db);
+        if ($migOk) {
+            arkylOnceMark('orders_schema_post');
+        }
+        }
 
         // ── update_status (admin ; artiste : libellé de suivi seulement) ──
         if ($action === 'update_status') {
@@ -1486,7 +1498,7 @@ function arkylEscrowLabel(?string $es): string {
 /** Colonnes ajoutées pour l'annulation, le remboursement et les dates d'étapes (contrôle en une requête). */
 function arkylEnsureOrderColumns(PDO $db): void {
     static $done = false;
-    if ($done) {
+    if ($done || arkylOnceDone('order_columns')) {
         return;
     }
     $wanted = [
@@ -1519,6 +1531,7 @@ function arkylEnsureOrderColumns(PDO $db): void {
         )
     ");
     $done = true;
+    arkylOnceMark('order_columns');
 }
 
 /** Commande par identifiant numérique OU numéro (ARKYL-…). $forUpdate : verrou pendant une transaction. */

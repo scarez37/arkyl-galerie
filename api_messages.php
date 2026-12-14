@@ -27,6 +27,9 @@ const ARKYL_MSG_LINKS = ['galerie' => '/', 'bolia' => '/?ouvrir=bolia', 'command
 const ARKYL_MSG_DAYS = 60;
 
 function arkylMessagesEnsureTables(PDO $db): void {
+    if (arkylOnceDone('messages_tables')) {
+        return;
+    }
     $db->exec("
         CREATE TABLE IF NOT EXISTS admin_messages (
             id               SERIAL PRIMARY KEY,
@@ -70,6 +73,7 @@ function arkylMessagesEnsureTables(PDO $db): void {
             last_seen  TIMESTAMPTZ DEFAULT NOW()
         )
     ");
+    arkylOnceMark('messages_tables');
 }
 
 /** Tous les identifiants de la personne connectée (Google, compte artiste…). */

@@ -77,7 +77,7 @@ window.ArkylInstall = (function () {
         el.setAttribute('role', 'dialog');
         el.setAttribute('aria-modal', 'true');
         el.innerHTML = '<div class="arkyl-install-card">'
-            + '<img src="/icons/icon-192.png" alt="" class="arkyl-install-icon">'
+            + '<img src="/icons/icon-192-v2.png" alt="" class="arkyl-install-icon">'
             + '<h2>' + g.title + '</h2>'
             + '<p class="arkyl-install-intro">' + g.intro + '</p>'
             + '<ol>' + g.steps.map(t => '<li>' + t + '</li>').join('') + '</ol>'

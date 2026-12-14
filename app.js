@@ -625,6 +625,104 @@ function safeUrl(value) {
             }
         });
 
+        // ===== PROTECTION DES ŒUVRES =====
+        // Aucun site ne peut empêcher une capture d'écran (c'est le téléphone qui la fait).
+        // On la décourage : filigrane ARKYL sur les œuvres (visible sur toute capture),
+        // pas de « Télécharger l'image » à l'appui long, œuvres floutées quand l'appli passe
+        // en arrière-plan ou perd la main (volet de notifications, outil de capture sur ordinateur),
+        // impression bloquée. Pour partager : bouton « Partager » (lien vers l'œuvre sur ARKYL).
+        (function protegerOeuvres() {
+            const SYM = (k) => "<g fill='none'><circle cx='299.5' cy='249.5' r='56' stroke-width='" + (10 * k) + "'/>"
+                + "<path d='M273 161.5H294M289.5 157V194M326 161.5H305M309.5 157V194M238 157L267 186M361 157L332 186' stroke-width='" + (9 * k) + "'/>"
+                + "<path d='M195 243.5H229M371 243.5H405M240 321.5H361' stroke-width='" + (9.5 * k) + "'/></g>";
+            const svgUrl = (svg) => 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+            const TXT = "font-family='Arial,Helvetica,sans-serif' font-weight='700' paint-order='stroke'";
+            const tuile = svgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='220' height='170' viewBox='0 0 220 170'><g transform='rotate(-24 110 85)'>"
+                + "<g transform='translate(22 52) scale(.15) translate(-185 -140)' stroke='rgba(0,0,0,.4)'>" + SYM(1.5) + "</g>"
+                + "<g transform='translate(22 52) scale(.15) translate(-185 -140)' stroke='rgba(255,255,255,.8)'>" + SYM(1) + "</g>"
+                + "<text x='66' y='92' font-size='21' letter-spacing='5' fill='rgba(255,255,255,.8)' stroke='rgba(0,0,0,.4)' stroke-width='.9' " + TXT + ">ARKYL</text></g></svg>");
+            const marque = svgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'>"
+                + "<g transform='translate(60 44) scale(.2) translate(-299.5 -240)' stroke='rgba(0,0,0,.4)'>" + SYM(1.4) + "</g>"
+                + "<g transform='translate(60 44) scale(.2) translate(-299.5 -240)' stroke='rgba(255,255,255,.85)'>" + SYM(1) + "</g>"
+                + "<text x='60' y='100' text-anchor='middle' font-size='17' letter-spacing='4' fill='rgba(255,255,255,.85)' stroke='rgba(0,0,0,.4)' stroke-width='.9' " + TXT + ">ARKYL</text></svg>");
+            const IMGS = '.product-image img,.jm-main-img-wrap img,.jm-thumb img,.product-detail-image img,.bolia-pin-img img,.bolia-dt-img,#imageLightboxImg,.artwork-card img';
+            const ZONES = '.product-image,.jm-main-img-wrap,.jm-thumb,.product-detail-image,.bolia-pin-img,.bolia-dt-media,#imageLightboxOverlay,.artwork-card';
+            const st = document.createElement('style');
+            st.id = 'arkylProtectionStyle';
+            st.textContent = [
+                'img{-webkit-touch-callout:none;-webkit-user-drag:none;user-drag:none;}',
+                IMGS + '{-webkit-user-select:none;user-select:none;}',
+                // Cartes et vignettes : marque ARKYL au centre
+                '.product-image::after,.bolia-pin-img::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:4;',
+                'background:' + marque + ' center/34% no-repeat;opacity:.55;}',
+                // Grandes images (page de l'œuvre, zoom, BOLIA) : filigrane répété
+                '.jm-main-img-wrap::after,.product-detail-image::after,.bolia-dt-media::before,#imageLightboxOverlay::after{content:"";position:absolute;inset:0;',
+                'pointer-events:none;z-index:3;background:' + tuile + ' 0 0/200px auto repeat;opacity:.4;}',
+                '.bolia-dt-media,.product-detail-image{position:relative;}',
+                // Appli en arrière-plan / fenêtre qui perd la main : œuvres floutées
+                'html.arkyl-voile :is(' + IMGS + '){filter:blur(26px) saturate(.6)!important;transition:filter .15s;}',
+                // Bouton Partager de la page d'une œuvre
+                '.jm-btn-share{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 16px;min-height:52px;',
+                'border-radius:14px;border:1.5px solid rgba(242,194,92,.7);background:rgba(36,22,14,.3);color:#fff;',
+                'font:700 14px/1 Poppins,"Helvetica Neue",Arial,sans-serif;cursor:pointer;white-space:nowrap;}',
+                '.jm-btn-share svg{width:18px;height:18px;color:#f2c25c;}',
+                '.jm-btn-share:active{transform:scale(.96);}',
+                '@media (max-width:600px){.jm-actions{flex-wrap:wrap;}.jm-actions .jm-btn-cart{flex:1 1 100%;}.jm-actions .jm-btn-share{flex:1;}}',
+                // Impression : rien à imprimer
+                '@media print{body>*{display:none!important;}body::before{content:"Impression désactivée : les œuvres ARKYL sont protégées. Partagez le lien de l\'œuvre depuis arkyl.site.";',
+                'display:block;padding:40px;font:600 18px/1.5 Arial,sans-serif;color:#000;}}'
+            ].join('');
+            (document.head || document.documentElement).appendChild(st);
+
+            const html = document.documentElement;
+            let voileTimer = null;
+            const voiler = (ms) => {
+                html.classList.add('arkyl-voile');
+                clearTimeout(voileTimer);
+                if (ms) voileTimer = setTimeout(() => html.classList.remove('arkyl-voile'), ms);
+            };
+            const devoiler = () => { clearTimeout(voileTimer); html.classList.remove('arkyl-voile'); };
+            document.addEventListener('visibilitychange', () => { if (document.hidden) voiler(); else devoiler(); });
+            window.addEventListener('pagehide', () => voiler());
+            window.addEventListener('blur', () => {
+                // Pas de flou quand on clique simplement dans un cadre de la page (connexion Google, paiement)
+                setTimeout(() => {
+                    const a = document.activeElement;
+                    if (a && a.tagName === 'IFRAME') return;
+                    if (!document.hasFocus()) voiler();
+                }, 0);
+            });
+            window.addEventListener('focus', devoiler);
+            window.addEventListener('pageshow', devoiler);
+
+            let dernierAvis = 0;
+            const avis = () => {
+                if (Date.now() - dernierAvis < 20000) return;
+                dernierAvis = Date.now();
+                if (typeof showToast === 'function') showToast('🔒 Œuvre protégée : touchez « Partager » pour envoyer le lien de l\'œuvre.');
+            };
+            // Appui long / clic droit sur une œuvre : pas de menu « Enregistrer l'image »
+            document.addEventListener('contextmenu', (e) => {
+                const t = e.target;
+                if (t && t.closest && (t.tagName === 'IMG' || t.closest(ZONES))) { e.preventDefault(); avis(); }
+            }, true);
+            document.addEventListener('dragstart', (e) => {
+                if (e.target && e.target.tagName === 'IMG') e.preventDefault();
+            }, true);
+            // Ordinateur : Enregistrer (Ctrl+S), Imprimer (Ctrl+P), touche Impr. écran
+            document.addEventListener('keydown', (e) => {
+                const k = (e.key || '').toLowerCase();
+                if ((e.ctrlKey || e.metaKey) && (k === 's' || k === 'p')) { e.preventDefault(); avis(); }
+            }, true);
+            document.addEventListener('keyup', (e) => {
+                if (e.key === 'PrintScreen') {
+                    voiler(2000);
+                    try { navigator.clipboard && navigator.clipboard.writeText('Œuvre protégée — arkyl.site'); } catch (err) { /* ignoré */ }
+                    avis();
+                }
+            }, true);
+        })();
+
         // ===== GLASS EFFECT GLOBAL APPLICATION =====
         (function applyGlass() {
             const selectors = [
@@ -3310,6 +3408,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 { tx: '55px',  ty: '35px'  },
                 { tx: '20px',  ty: '45px'  },
                 { tx: '-20px', ty: '45px'  },
+                { tx: '-55px', ty: '35px'  },
             ];
             if (isOpen) {
                 // Fermeture : blur + scale + glissement
@@ -4302,7 +4401,8 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 'Plastique': '🎭',
                 'Céramique': '🏺',
                 'Textile': '🧵',
-                'Photo': '📸'
+                'Photo': '📸',
+                'Poster': '🪧'
             };
             
             return categoryEmojis[item.category] || '🎨';
@@ -9699,32 +9799,28 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             document.body.appendChild(menu);
         }
 
-        function shareArtwork(productId) {
-            const allProducts = getProducts();
-            const product = allProducts.find(p => p.id === productId);
-            
+        /**
+         * Partager une œuvre : on envoie le LIEN de l'œuvre sur ARKYL (comme une publication
+         * Instagram ou TikTok), jamais le fichier image. Le lien ouvre directement l'œuvre.
+         */
+        async function shareArtwork(productId) {
+            const id = String(productId);
+            const tout = [].concat(window.toutesLesOeuvres || [], typeof getProducts === 'function' ? getProducts() : []);
+            const p = tout.find(x => x && String(x.id) === id) || {};
+            const titre = p.title || 'Une œuvre';
+            const artiste = p.artist_name || p.artist || '';
+            const url = window.location.origin + '/?ouvrir=oeuvre&id=' + encodeURIComponent(id);
+            const texte = artiste ? `Découvrez « ${titre} » de ${artiste} sur ARKYL` : `Découvrez « ${titre} » sur ARKYL`;
             if (navigator.share) {
-                navigator.share({
-                    title: product.title,
-                    text: `Découvrez "${product.title}" par ${product.artist} sur ARKYL`,
-                    url: window.location.href
-                }).then(() => {
-                    showToast('✅ Partagé avec succès');
-                }).catch(() => {
-                    fallbackShare(product);
-                });
-            } else {
-                fallbackShare(product);
+                try { await navigator.share({ title: titre + ' — ARKYL', text: texte, url }); return; }
+                catch (e) { if (e && e.name === 'AbortError') return; /* sinon : copie du lien */ }
             }
-        }
-
-        function fallbackShare(product) {
-            const shareText = `Découvrez "${product.title}" par ${product.artist} sur ARKYL - ${formatPrice(product.price)}`;
-            navigator.clipboard.writeText(shareText).then(() => {
-                showToast('📋 Lien copié dans le presse-papier');
-            }).catch(() => {
-                showToast('📤 ' + product.title);
-            });
+            try {
+                await navigator.clipboard.writeText(texte + ' : ' + url);
+                showToast('🔗 Lien de l\'œuvre copié : collez-le dans WhatsApp, Instagram…');
+            } catch (e) {
+                window.prompt('Copiez ce lien pour partager l\'œuvre :', url);
+            }
         }
 
         // ==================== SYSTÈME DE LIKES POUR LE FEED SOCIAL ====================
@@ -13565,6 +13661,10 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                         <div class="jm-actions">
                             <button class="jm-btn-cart" onclick="addToCart(event, ${product.id})">
                                 🛒 Ajouter au panier
+                            </button>
+                            <button class="jm-btn-share" onclick="shareArtwork(${product.id})" aria-label="Partager le lien de l'œuvre">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+                                Partager
                             </button>
                             <button class="jm-btn-fav" onclick="toggleFavorite(event, ${product.id})">
                                 🤍

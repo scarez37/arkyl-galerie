@@ -627,24 +627,10 @@ function safeUrl(value) {
 
         // ===== PROTECTION DES ŒUVRES =====
         // Aucun site ne peut empêcher une capture d'écran (c'est le téléphone qui la fait).
-        // On la décourage : filigrane ARKYL sur les œuvres (visible sur toute capture),
-        // pas de « Télécharger l'image » à l'appui long, œuvres floutées quand l'appli passe
+        // On la décourage : pas de « Télécharger l'image » à l'appui long, œuvres floutées quand l'appli passe
         // en arrière-plan ou perd la main (volet de notifications, outil de capture sur ordinateur),
         // impression bloquée. Pour partager : bouton « Partager » (lien vers l'œuvre sur ARKYL).
         (function protegerOeuvres() {
-            const SYM = (k) => "<g fill='none'><circle cx='299.5' cy='249.5' r='56' stroke-width='" + (10 * k) + "'/>"
-                + "<path d='M273 161.5H294M289.5 157V194M326 161.5H305M309.5 157V194M238 157L267 186M361 157L332 186' stroke-width='" + (9 * k) + "'/>"
-                + "<path d='M195 243.5H229M371 243.5H405M240 321.5H361' stroke-width='" + (9.5 * k) + "'/></g>";
-            const svgUrl = (svg) => 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-            const TXT = "font-family='Arial,Helvetica,sans-serif' font-weight='700' paint-order='stroke'";
-            const tuile = svgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='220' height='170' viewBox='0 0 220 170'><g transform='rotate(-24 110 85)'>"
-                + "<g transform='translate(22 52) scale(.15) translate(-185 -140)' stroke='rgba(0,0,0,.4)'>" + SYM(1.5) + "</g>"
-                + "<g transform='translate(22 52) scale(.15) translate(-185 -140)' stroke='rgba(255,255,255,.8)'>" + SYM(1) + "</g>"
-                + "<text x='66' y='92' font-size='21' letter-spacing='5' fill='rgba(255,255,255,.8)' stroke='rgba(0,0,0,.4)' stroke-width='.9' " + TXT + ">ARKYL</text></g></svg>");
-            const marque = svgUrl("<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'>"
-                + "<g transform='translate(60 44) scale(.2) translate(-299.5 -240)' stroke='rgba(0,0,0,.4)'>" + SYM(1.4) + "</g>"
-                + "<g transform='translate(60 44) scale(.2) translate(-299.5 -240)' stroke='rgba(255,255,255,.85)'>" + SYM(1) + "</g>"
-                + "<text x='60' y='100' text-anchor='middle' font-size='17' letter-spacing='4' fill='rgba(255,255,255,.85)' stroke='rgba(0,0,0,.4)' stroke-width='.9' " + TXT + ">ARKYL</text></svg>");
             const IMGS = '.product-image img,.jm-main-img-wrap img,.jm-thumb img,.product-detail-image img,.bolia-pin-img img,.bolia-dt-img,#imageLightboxImg,.artwork-card img';
             const ZONES = '.product-image,.jm-main-img-wrap,.jm-thumb,.product-detail-image,.bolia-pin-img,.bolia-dt-media,#imageLightboxOverlay,.artwork-card';
             const st = document.createElement('style');
@@ -652,13 +638,6 @@ function safeUrl(value) {
             st.textContent = [
                 'img{-webkit-touch-callout:none;-webkit-user-drag:none;user-drag:none;}',
                 IMGS + '{-webkit-user-select:none;user-select:none;}',
-                // Cartes et vignettes : marque ARKYL au centre
-                '.product-image::after,.bolia-pin-img::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:4;',
-                'background:' + marque + ' center/34% no-repeat;opacity:.55;}',
-                // Grandes images (page de l'œuvre, zoom, BOLIA) : filigrane répété
-                '.jm-main-img-wrap::after,.product-detail-image::after,.bolia-dt-media::before,#imageLightboxOverlay::after{content:"";position:absolute;inset:0;',
-                'pointer-events:none;z-index:3;background:' + tuile + ' 0 0/200px auto repeat;opacity:.4;}',
-                '.bolia-dt-media,.product-detail-image{position:relative;}',
                 // Appli en arrière-plan / fenêtre qui perd la main : œuvres floutées
                 'html.arkyl-voile :is(' + IMGS + '){filter:blur(26px) saturate(.6)!important;transition:filter .15s;}',
                 // Bouton Partager de la page d'une œuvre
@@ -9809,7 +9788,11 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             const p = tout.find(x => x && String(x.id) === id) || {};
             const titre = p.title || 'Une œuvre';
             const artiste = p.artist_name || p.artist || '';
-            const url = window.location.origin + '/?ouvrir=oeuvre&id=' + encodeURIComponent(id);
+            // arkyl.site/oeuvre/<id> : WhatsApp, Facebook… affichent l'œuvre floutée (partage.php),
+            // la personne qui touche le lien arrive directement sur l'œuvre (vercel.json)
+            const url = /^\d+$/.test(id)
+                ? window.location.origin + '/oeuvre/' + id
+                : window.location.origin + '/?ouvrir=oeuvre&id=' + encodeURIComponent(id);
             const texte = artiste ? `Découvrez « ${titre} » de ${artiste} sur ARKYL` : `Découvrez « ${titre} » sur ARKYL`;
             if (navigator.share) {
                 try { await navigator.share({ title: titre + ' — ARKYL', text: texte, url }); return; }

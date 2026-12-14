@@ -11,9 +11,25 @@
       ],
       "destination": "https://arkyl.site/$1",
       "permanent": false
+    },
+    {
+      "source": "/oeuvre/:id(\\d+)",
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*(facebookexternalhit|Facebot|meta-externalagent|WhatsApp|Twitterbot|TelegramBot|Slackbot|Discordbot|LinkedInBot|Pinterestbot|SkypeUriPreview|Snapchat|snapchat|redditbot|Viber|vkShare|Embedly|Iframely|Mastodon|Bluesky).*"
+        }
+      ],
+      "destination": "/?ouvrir=oeuvre&id=:id",
+      "permanent": false
     }
   ],
   "rewrites": [
+    {
+      "source": "/oeuvre/:id(\\d+)",
+      "destination": "https://arkyl-galerie.onrender.com/partage.php?id=:id"
+    },
     {
       "source": "/(.*)\\.php",
       "destination": "https://arkyl-galerie.onrender.com/$1.php"

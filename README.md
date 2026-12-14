@@ -1,5 +1,5 @@
 
-ARKYL — galerie d'art africain
+ARKYL — galerie d'art africaine
 Galerie en ligne : les artistes publient leurs œuvres, les acheteurs commandent (paiement par carte via Stripe, fonds conservés en séquestre jusqu'à la réception).
 
 Architecture

@@ -81,6 +81,6 @@ function arkylEmailTemplate(string $title, string $message, string $url = '', st
         . '<p style="margin:0;font-size:15px;line-height:1.6;color:#4a3f37;">' . $m . '</p>'
         . $button
         . '</td></tr>'
-        . '<tr><td style="padding:16px;text-align:center;font-size:12px;color:#8a7d72;border-top:1px solid #eee;">ARKYL — Galerie d\'art africain</td></tr>'
+        . '<tr><td style="padding:16px;text-align:center;font-size:12px;color:#8a7d72;border-top:1px solid #eee;">ARKYL — Galerie d\'art africaine</td></tr>'
         . '</table></td></tr></table></body></html>';
 }

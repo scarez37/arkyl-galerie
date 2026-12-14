@@ -1,9 +1,10 @@
 FROM php:8.2-apache
 
-# 1. Extensions PostgreSQL (Supabase) + outils pour Composer
+# 1. Extensions PostgreSQL (Supabase), GD (image floutée des œuvres partagées) + outils pour Composer
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq-dev unzip git \
-    && docker-php-ext-install pdo pdo_pgsql pgsql \
+    && apt-get install -y --no-install-recommends libpq-dev unzip git libpng-dev libjpeg62-turbo-dev libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo pdo_pgsql pgsql gd \
     && rm -rf /var/lib/apt/lists/*
 
 # 2. Apache : réécriture + en-têtes, et prise en compte du fichier .htaccess

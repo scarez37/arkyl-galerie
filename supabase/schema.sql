@@ -379,6 +379,68 @@ CREATE INDEX IF NOT EXISTS idx_notif_artist_id      ON artist_notifications (art
 CREATE INDEX IF NOT EXISTS idx_cnotif_user_id       ON client_notifications (user_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_k     ON login_attempts (k, at);
 
+-- Tables que le site crée aussi lui-même au premier usage (mêmes définitions que
+-- api_messages.php et livraison_helper.php) : créées ici d'avance pour que la
+-- sécurité ci-dessous s'applique aussi à elles.
+
+-- Messages de l'administrateur (cloche)
+CREATE TABLE IF NOT EXISTS admin_messages (
+    id               SERIAL PRIMARY KEY,
+    title            VARCHAR(160) NOT NULL,
+    body             TEXT NOT NULL,
+    audience         VARCHAR(20) NOT NULL DEFAULT 'all',
+    link             VARCHAR(30),
+    recipients       TEXT,
+    recipients_count INTEGER DEFAULT 0,
+    push_sent        INTEGER DEFAULT 0,
+    created_by       VARCHAR(255),
+    created_at       TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_messages_created ON admin_messages (created_at DESC);
+CREATE TABLE IF NOT EXISTS admin_message_recipients (
+    message_id INTEGER NOT NULL REFERENCES admin_messages(id) ON DELETE CASCADE,
+    user_key   VARCHAR(255) NOT NULL,
+    PRIMARY KEY (message_id, user_key)
+);
+CREATE INDEX IF NOT EXISTS idx_admin_msg_recipients_key ON admin_message_recipients (user_key);
+CREATE TABLE IF NOT EXISTS admin_message_reads (
+    message_id INTEGER NOT NULL REFERENCES admin_messages(id) ON DELETE CASCADE,
+    user_key   VARCHAR(255) NOT NULL,
+    read_at    TIMESTAMPTZ DEFAULT NOW(),
+    PRIMARY KEY (message_id, user_key)
+);
+CREATE TABLE IF NOT EXISTS arkyl_members (
+    user_key   VARCHAR(255) PRIMARY KEY,
+    keys       TEXT,
+    name       VARCHAR(255),
+    email      VARCHAR(255),
+    role       VARCHAR(20),
+    first_seen TIMESTAMPTZ DEFAULT NOW(),
+    last_seen  TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Livraison : détails choisis au paiement, rendez-vous de remise en main propre
+CREATE TABLE IF NOT EXISTS checkout_livraison (
+    order_number VARCHAR(255) PRIMARY KEY,
+    details      TEXT,
+    created_at   TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS order_rdv (
+    id          SERIAL PRIMARY KEY,
+    order_id    INTEGER NOT NULL,
+    lieu        TEXT,
+    gps         VARCHAR(60),
+    rdv_at      TIMESTAMPTZ,
+    statut      VARCHAR(20) DEFAULT 'proposé',
+    message     TEXT,
+    created_at  TIMESTAMPTZ DEFAULT NOW(),
+    answered_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS order_rdv_order_idx ON order_rdv (order_id);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_details  TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS handover_code     VARCHAR(10);
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS handover_attempts INTEGER DEFAULT 0;
+
 -- ====================================================================
 -- SÉCURITÉ SUPABASE — à NE PAS retirer
 --

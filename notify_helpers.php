@@ -261,7 +261,7 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
     <table width="600" cellpadding="0" cellspacing="0" style="background:#1a1a1a;border-radius:16px;overflow:hidden;border:1px solid #d4af3744;">
       <tr><td style="background:linear-gradient(135deg,#c46a4b,#8b3a20);padding:32px;text-align:center;">
         <h1 style="margin:0;color:#fff;font-size:28px;letter-spacing:2px;">ARKYL</h1>
-        <p style="margin:8px 0 0;color:#fff;opacity:.85;font-size:14px;">Galerie d\'Art Africain</p>
+        <p style="margin:8px 0 0;color:#fff;opacity:.85;font-size:14px;">Galerie d\'Art Africaine</p>
       </td></tr>
       <tr><td style="padding:32px;">
         <h2 style="color:#d4af37;margin:0 0 8px;">🎉 Nouvelle commande !</h2>
@@ -309,7 +309,7 @@ function notifyArtists($db, $orderId, $orderNumber, $items, $buyerName, $total, 
         </p>
       </td></tr>
       <tr><td style="background:#111;padding:20px;text-align:center;border-top:1px solid #222;">
-        <p style="color:#555;font-size:12px;margin:0;">© ARKYL — Galerie d\'Art Africain</p>
+        <p style="color:#555;font-size:12px;margin:0;">© ARKYL — Galerie d\'Art Africaine</p>
       </td></tr>
     </table>
   </td></tr>

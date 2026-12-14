@@ -2,10 +2,64 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
+    <!-- Ouverture de l'appli : le logo se forme (anneau qui tourne, rayons qui arrivent), sans texte -->
+    <style id="arkylOuvertureStyle">
+        #arkylOuverture {
+            position: fixed; inset: 0; z-index: 2147483000;
+            display: flex; align-items: center; justify-content: center;
+            background: radial-gradient(ellipse 75% 55% at 50% 47%, #261a10 0%, #140e09 45%, #0a0a0a 100%);
+            transition: opacity .65s ease, visibility .65s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #arkylOuverture.ao-fin { opacity: 0; visibility: hidden; pointer-events: none; }
+        #arkylOuverture .ao-halo {
+            position: absolute; width: min(95vw, 520px); aspect-ratio: 1; border-radius: 50%;
+            background: radial-gradient(circle, rgba(232, 188, 104, .26) 0%, rgba(232, 188, 104, .08) 38%, rgba(232, 188, 104, 0) 66%);
+            opacity: 0; transform: scale(.55);
+            animation: aoHalo 1.6s .85s cubic-bezier(.2, .7, .2, 1) forwards;
+        }
+        #arkylOuverture .ao-logo {
+            position: relative; width: min(52vw, 240px); height: auto; overflow: visible;
+            animation: aoLueur 1.1s 1.45s ease-out forwards, aoRespire 2.6s 2.6s ease-in-out infinite;
+            transition: transform .75s cubic-bezier(.4, 0, .2, 1);
+        }
+        #arkylOuverture.ao-fin .ao-logo { transform: scale(1.14); }
+        .ao-anneau, .ao-couronne, .ao-rayon-g, .ao-rayon-d, .ao-tiret-g, .ao-tiret-d, .ao-socle { transform-box: fill-box; }
+        .ao-anneau { transform-origin: center; animation: aoAnneau 1.1s .1s cubic-bezier(.18, .8, .25, 1) both; }
+        .ao-trace { stroke-dasharray: 100; stroke-dashoffset: 100; animation: aoTrace 1.05s .12s cubic-bezier(.45, 0, .2, 1) forwards; }
+        .ao-grave { opacity: 0; animation: aoApparait .5s .95s ease forwards; }
+        .ao-couronne { transform-origin: 50% 100%; animation: aoMonte .55s .9s cubic-bezier(.3, 1.45, .5, 1) both; }
+        .ao-rayon-g { animation: aoRayonG .6s 1.02s cubic-bezier(.2, .9, .3, 1.12) both; }
+        .ao-rayon-d { animation: aoRayonD .6s 1.08s cubic-bezier(.2, .9, .3, 1.12) both; }
+        .ao-tiret-g { animation: aoTiretG .55s 1.14s cubic-bezier(.2, .9, .3, 1.1) both; }
+        .ao-tiret-d { animation: aoTiretD .55s 1.14s cubic-bezier(.2, .9, .3, 1.1) both; }
+        .ao-socle { transform-origin: center; animation: aoSocle .6s 1.2s cubic-bezier(.3, 1, .4, 1) both; }
+        .ao-reflet { opacity: 0; animation: aoReflet .85s 1.62s cubic-bezier(.45, 0, .25, 1) forwards; }
+        @keyframes aoAnneau { 0% { transform: rotate(-320deg) scale(.3); opacity: 0; } 22% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoTrace { to { stroke-dashoffset: 0; } }
+        @keyframes aoApparait { to { opacity: 1; } }
+        @keyframes aoMonte { 0% { transform: scaleY(0); opacity: 0; } 30% { opacity: 1; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoRayonG { 0% { transform: translate(-58px, -58px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoRayonD { 0% { transform: translate(58px, -58px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoTiretG { 0% { transform: translateX(-64px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoTiretD { 0% { transform: translateX(64px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoSocle { 0% { transform: scaleX(0); opacity: 0; } 100% { transform: none; opacity: 1; } }
+        @keyframes aoReflet { 0% { transform: translateX(-90px); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateX(300px); opacity: 0; } }
+        @keyframes aoHalo { 0% { opacity: 0; transform: scale(.55); } 55% { opacity: 1; transform: scale(1.04); } 100% { opacity: .75; transform: scale(1); } }
+        @keyframes aoLueur { 0% { filter: drop-shadow(0 0 0 rgba(240, 196, 110, 0)); } 45% { filter: drop-shadow(0 0 16px rgba(240, 196, 110, .65)); } 100% { filter: drop-shadow(0 0 7px rgba(240, 196, 110, .35)); } }
+        @keyframes aoRespire { 0%, 100% { filter: drop-shadow(0 0 7px rgba(240, 196, 110, .35)); } 50% { filter: drop-shadow(0 0 13px rgba(240, 196, 110, .55)); } }
+        @media (prefers-reduced-motion: reduce) {
+            #arkylOuverture *, #arkylOuverture .ao-logo { animation: none !important; transition: none !important; }
+            #arkylOuverture .ao-trace { stroke-dashoffset: 0; }
+            #arkylOuverture .ao-grave, #arkylOuverture .ao-halo { opacity: 1; transform: none; }
+            #arkylOuverture .ao-reflet { opacity: 0; }
+            #arkylOuverture { transition: opacity .4s ease, visibility .4s; }
+        }
+    </style>
     <script src="/api-client.js"></script>
     <!-- Bouton « Installer l'application » : chargé tout de suite (petit fichier), sans attendre app.js -->
     <script src="/pwa-install.js"></script>
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-v2.png">
     <link rel="manifest" href="/manifest.json">
     <link rel="preload" as="image" href="/images/arkyl-logo.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,7 +84,7 @@
     <meta name="twitter:card" content="summary_large_image">
     <!-- PWA: Meta tags pour iOS installabilité -->
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="theme-color" content="#1a1a1a">
+    <meta name="theme-color" content="#0a0a0a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- Polices Google : chargées sans bloquer l'affichage (la page s'affiche tout de suite, les polices arrivent juste après) -->
@@ -110,6 +164,71 @@
     </script>
 </head>
 <body>
+    <!-- Ouverture animée (une fois par session) : retirée tout de suite si on arrive par un lien précis -->
+    <div id="arkylOuverture" aria-hidden="true">
+        <div class="ao-halo"></div>
+        <svg class="ao-logo" viewBox="180 130 240 210" xmlns="http://www.w3.org/2000/svg" focusable="false">
+            <defs>
+                <linearGradient id="aoOr" gradientUnits="userSpaceOnUse" x1="200" y1="148" x2="398" y2="336">
+                    <stop offset="0" stop-color="#fbe8b4"/>
+                    <stop offset=".32" stop-color="#e6bd6c"/>
+                    <stop offset=".66" stop-color="#c58f40"/>
+                    <stop offset="1" stop-color="#8f5f22"/>
+                </linearGradient>
+                <linearGradient id="aoBande" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#fff8e6" stop-opacity="0"/>
+                    <stop offset=".5" stop-color="#fff8e6" stop-opacity=".9"/>
+                    <stop offset="1" stop-color="#fff8e6" stop-opacity="0"/>
+                </linearGradient>
+                <mask id="aoMasque" maskUnits="userSpaceOnUse" x="180" y="130" width="240" height="210">
+                    <g fill="none" stroke="#fff">
+                    <circle cx="299.5" cy="249.5" r="56" stroke-width="10"/>
+                    <path d="M273 161.5H294M289.5 157V194M326 161.5H305M309.5 157V194" stroke-width="9"/>
+                    <path d="M238 157L267 186M361 157L332 186" stroke-width="9"/>
+                    <path d="M195 243.5H229M371 243.5H405M240 321.5H361" stroke-width="9.5"/>
+                    </g>
+                </mask>
+            </defs>
+            <g fill="none" stroke="url(#aoOr)" stroke-linecap="butt">
+                <g class="ao-anneau">
+                    <circle class="ao-trace" cx="299.5" cy="249.5" r="56" stroke-width="10" pathLength="100"/>
+                </g>
+                <circle class="ao-grave" cx="299.5" cy="249.5" r="56" stroke-width="3.4" stroke="#6e4718" stroke-opacity=".55" stroke-dasharray="1.1 2.3"/>
+                <circle class="ao-grave" cx="299.5" cy="249.5" r="51.6" stroke-width=".9" stroke="#fff1cf" stroke-opacity=".35"/>
+                <path class="ao-couronne" d="M273 161.5H294M289.5 157V194M326 161.5H305M309.5 157V194" stroke-width="9"/>
+                <path class="ao-rayon-g" d="M238 157L267 186" stroke-width="9"/>
+                <path class="ao-rayon-d" d="M361 157L332 186" stroke-width="9"/>
+                <path class="ao-tiret-g" d="M195 243.5H229" stroke-width="9.5"/>
+                <path class="ao-tiret-d" d="M371 243.5H405" stroke-width="9.5"/>
+                <path class="ao-socle" d="M240 321.5H361" stroke-width="9.5"/>
+            </g>
+            <g mask="url(#aoMasque)">
+                <g class="ao-reflet"><rect x="150" y="120" width="64" height="240" fill="url(#aoBande)" transform="skewX(-18)"/></g>
+            </g>
+        </svg>
+    </div>
+    <script>
+        (function () {
+            var el = document.getElementById('arkylOuverture');
+            if (!el) return;
+            var vue = false;
+            try { vue = sessionStorage.getItem('arkyl_ouverture') === '1'; } catch (e) { /* stockage indisponible */ }
+            // Lien précis (notification, raccourci, retour de paiement) ou déjà vue pendant cette session : pas d'animation
+            if (vue || /[?&](ouvrir|session_id|order_id)=/.test(location.search)) { el.parentNode.removeChild(el); return; }
+            try { sessionStorage.setItem('arkyl_ouverture', '1'); } catch (e) { /* ignoré */ }
+            var reduit = false;
+            try { reduit = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignoré */ }
+            var fini = false;
+            function fin() {
+                if (fini) return;
+                fini = true;
+                el.classList.add('ao-fin');
+                setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 800);
+            }
+            setTimeout(fin, reduit ? 700 : 2550);
+            el.addEventListener('click', fin);   // un toucher pour passer
+        })();
+    </script>
     <div id="intro-page">
         <div class="adinkra-background"></div>
         <img loading="lazy" src="/images/arkyl-logo.png" class="adinkra-symbol" alt="">
@@ -650,6 +769,7 @@
                 <button class="filter-btn" data-cat="Textile" onclick="selectCategory(this)">🧵 Textile</button>
                 <button class="filter-btn" data-cat="Céramique" onclick="selectCategory(this)">🏺 Céramique</button>
                 <button class="filter-btn" data-cat="Numérique" onclick="selectCategory(this)">💻 Numérique</button>
+                <button class="filter-btn" data-cat="Poster" onclick="selectCategory(this)">🪧 Posters</button>
             </div>
         </div>
 
@@ -1174,6 +1294,7 @@
                     <option value="Dessin">✏️ Dessin</option>
                     <option value="Textile">🧵 Textile</option>
                     <option value="Céramique">🏺 Céramique</option>
+                    <option value="Poster">🪧 Poster</option>
                     <option value="Autre">🎨 Autre</option>
                 </select>
             </div>
@@ -1366,6 +1487,7 @@
                         <div class="specialty-chip" onclick="toggleSpecialty(this)"> Aquarelle</div>
                         <div class="specialty-chip" onclick="toggleSpecialty(this)">📸 Photographie</div>
                         <div class="specialty-chip" onclick="toggleSpecialty(this)">✍️ Calligraphie</div>
+                        <div class="specialty-chip" onclick="toggleSpecialty(this)">🪧 Poster</div>
                     </div>
                 </div>
 
@@ -1489,6 +1611,7 @@
                         <button class="filter-btn" onclick="filterArtistGallery('Sculpture', event)">🗿 Sculptures</button>
                         <button class="filter-btn" onclick="filterArtistGallery('Abstrait', event)">✨ Abstrait</button>
                         <button class="filter-btn" onclick="filterArtistGallery('Plastique', event)">🎭 Art Plastique</button>
+                        <button class="filter-btn" onclick="filterArtistGallery('Poster', event)">🪧 Posters</button>
                     </div>
                     <div id="artistGalleryGrid" class="artworks-grid"></div>
                 </div>
@@ -1553,6 +1676,7 @@
                         <option value="Dessin">Dessin</option>
                         <option value="Textile">Textile</option>
                         <option value="Céramique">Céramique</option>
+                        <option value="Poster">Poster</option>
                         <option value="Autre">Autre</option>
                     </select>
                 </div>
@@ -1614,6 +1738,11 @@
                             <option value="Argile">Argile</option>
                             <option value="Métal">Métal</option>
                             <option value="Pierre">Pierre</option>
+                        </optgroup>
+                        <optgroup label="Poster">
+                            <option value="Impression d'art (giclée)">Impression d'art (giclée)</option>
+                            <option value="Sérigraphie">Sérigraphie</option>
+                            <option value="Affiche imprimée">Affiche imprimée</option>
                         </optgroup>
                         <optgroup label="Autre">
                             <option value="Technique mixte">Technique mixte</option>

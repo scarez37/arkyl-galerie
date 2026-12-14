@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v14';
+const CACHE_NAME = 'arkyl-v15';
 // Gardé dès l'installation : l'appli s'ouvre même sans réseau (les œuvres reviennent avec la connexion)
 const STATIC_ASSETS = [
   '/',
@@ -9,10 +9,10 @@ const STATIC_ASSETS = [
   '/pwa-install.js',
   '/manifest.json',
   '/favicon.ico',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
+  '/icons/icon-192-v2.png',
+  '/icons/icon-512-v2.png',
+  '/icons/icon-maskable-512-v2.png',
+  '/icons/apple-touch-icon-v2.png',
   '/images/arkyl-logo.png',
   '/images/adinkra-fond.png'
 ];
@@ -121,7 +121,7 @@ self.addEventListener('push', event => {
   catch (e) { data = { body: event.data ? event.data.text() : '' }; }
   event.waitUntil(self.registration.showNotification(data.title || 'ARKYL', {
     body: data.body || '',
-    icon: '/icons/icon-192.png',
+    icon: '/icons/icon-192-v2.png',
     tag: data.tag || undefined,
     renotify: !!data.tag,
     data: { url: data.url || '/' },

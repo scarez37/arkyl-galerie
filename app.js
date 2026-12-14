@@ -1776,6 +1776,11 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             if (artistSpace && getComputedStyle(artistSpace).display !== 'none') {
                 switchToClientMode();
             }
+
+            // Galerie BOLIA : retirer les outils d'administration encore affichés
+            if (typeof window.boliaRefreshRights === 'function') {
+                try { window.boliaRefreshRights(); } catch (e) { console.warn('BOLIA :', e); }
+            }
         }
 
         // Session refusée par le serveur (jeton expiré, ou signé avant une mise à jour du serveur) :
@@ -11856,7 +11861,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             if (tryClose($('arkylInstallGuide'), () => window.ArkylInstall.closeGuide())) return true;
             if (tryClose($('arkylMessageDetail'), () => window.ArkylMessages.closeDetail())) return true;
             if (tryClose(shown($('boliaAdminModal')), () => boliaCloseAdmin())) return true;
-            if (tryClose(shown($('boliaLightbox')), () => boliaCloseLightbox())) return true;
+            if (tryClose(shown($('boliaLightbox')), () => boliaDetailBack())) return true;   // œuvre précédente, ou fermeture
             if (tryClose($('arkylNewsLightbox'), () => closeNewsLightbox())) return true;
             if (tryClose(shown($('imageLightboxOverlay')), () => closeImageLightbox())) return true;
             if (tryClose(shown($('contactModal')), () => closeContactModal())) return true;
@@ -14872,7 +14877,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             var st = {
                 items: [], offset: 0, total: 0, hasMore: true, loading: false, gen: 0,
                 cols: [], colCount: 0, ready: false, adminView: false, loadedAt: 0,
-                current: -1, observer: null, artworks: null, added: {}, dirty: false
+                observer: null, artworks: null, added: {}, dirty: false
             };
 
             function $(id) { return document.getElementById(id); }
@@ -14934,7 +14939,8 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 st.items.forEach(placePin);
             }
 
-            function placePin(it) {
+            // Une vignette du mur. opts.remove : croix « Retirer » (admin) ; opts.open : ouverture au toucher.
+            function makePin(it, opts) {
                 var pin = document.createElement('article');
                 pin.className = 'bolia-pin';
 
@@ -14974,7 +14980,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     pin.appendChild(cap);
                 }
 
-                if (st.adminView) {
+                if (opts.remove) {
                     var rm = document.createElement('button');
                     rm.type = 'button';
                     rm.className = 'bolia-pin-remove';
@@ -14985,8 +14991,12 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     pin.appendChild(rm);
                 }
 
-                pin.onclick = function () { openLightbox(st.items.indexOf(it)); };
+                pin.onclick = function () { opts.open(it); };
+                return pin;
+            }
 
+            function placePin(it) {
+                var pin = makePin(it, { remove: st.adminView, open: function (x) { openDetail(x, false); } });
                 // Dans la colonne la plus courte : l'ordre reste stable quand la suite arrive
                 var target = st.cols[0];
                 for (var i = 1; i < st.cols.length; i++) {
@@ -15068,6 +15078,8 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             window.addEventListener('resize', function () {
                 clearTimeout(resizeTimer);
                 resizeTimer = setTimeout(function () {
+                    var top = dtTop(), sc = dtScroller();
+                    if (top && dtOpen() && columnsFor((sc && sc.clientWidth - 24) || window.innerWidth) !== top.colCount) dtColumns(top);
                     if (!pageActive() || !st.ready) return;
                     var grid = $('boliaGrid');
                     if (columnsFor(grid.clientWidth || window.innerWidth) !== st.colCount) buildColumns();
@@ -15075,81 +15087,305 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             });
             if (!('IntersectionObserver' in window)) window.addEventListener('scroll', checkSentinel, { passive: true });
 
-            // ── Visionneuse ─────────────────────────────────────────────
-            function openLightbox(i) {
-                if (i < 0 || !st.items[i]) return;
-                st.current = i;
-                fillLightbox();
-                $('boliaLightbox').hidden = false;
-                document.body.style.overflow = 'hidden';
+            // ── Vue détaillée (façon Pinterest) ─────────────────────────
+            // Un toucher sur une œuvre l'ouvre en grand ; en descendant, d'autres œuvres en rapport
+            // (même artiste, même catégorie, mots en commun, puis tout le reste) défilent sans fin.
+            // Toucher l'une d'elles l'ouvre à son tour ; « retour » revient à la précédente, à la même hauteur.
+            var DT_MAX = 12;   // œuvres gardées en mémoire dans l'enchaînement
+            var dt = { stack: [], ticking: false };
+
+            function dtInjectStyle() {
+                if (document.getElementById('arkylBoliaDtStyle')) return;
+                var s = document.createElement('style');
+                s.id = 'arkylBoliaDtStyle';
+                s.textContent = [
+                    '.bolia-detail{position:fixed;inset:0;z-index:10050;background:#fbf7f1;color:#2f1d10;font-family:"Inter","Helvetica Neue",Arial,sans-serif;opacity:0;transition:opacity .25s ease;--bolia-ink:#2f1d10;--bolia-muted:#8a6a52;--bolia-accent:#b4552f}',
+                    '.bolia-detail.is-open{opacity:1}',
+                    '.bolia-detail[hidden]{display:none}',
+                    '.bolia-dt-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;padding:calc(env(safe-area-inset-top,0px) + 68px) 12px calc(env(safe-area-inset-bottom,0px) + 48px)}',
+                    '.bolia-dt-btn{position:absolute;z-index:3;top:calc(env(safe-area-inset-top,0px) + 12px);width:44px;height:44px;border-radius:50%;border:none;background:rgba(255,255,255,.95);color:#2f1d10;box-shadow:0 2px 14px rgba(60,30,10,.2);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;transition:transform .15s ease}',
+                    '.bolia-dt-btn:active{transform:scale(.92)}',
+                    '.bolia-dt-btn svg{width:22px;height:22px}',
+                    '.bolia-dt-back{left:12px}',
+                    '.bolia-dt-close{right:12px}',
+                    '.bolia-dt-btn[hidden]{display:none}',
+                    '.bolia-dt-page{max-width:1500px;margin:0 auto;animation:boliaDtIn .35s ease both}',
+                    '.bolia-dt-page[hidden]{display:none}',
+                    '@keyframes boliaDtIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}',
+                    '.bolia-dt-card{max-width:1040px;margin:0 auto;background:#fff;border-radius:28px;box-shadow:0 10px 40px rgba(60,30,10,.10);overflow:hidden}',
+                    '.bolia-dt-media{background:#f1e8dc;display:flex;align-items:center;justify-content:center}',
+                    '.bolia-dt-img{display:block;width:auto;height:auto;max-width:100%;max-height:78vh}',
+                    '.bolia-dt-media.is-broken{min-height:260px}',
+                    '.bolia-dt-media.is-broken .bolia-dt-img{display:none}',
+                    '.bolia-dt-media.is-broken::after{content:"🖼️";font-size:52px;opacity:.45}',
+                    '.bolia-dt-info{padding:20px 20px 24px}',
+                    '.bolia-dt-title{margin:0 0 6px;font-family:"Cormorant Garamond",Georgia,serif;font-weight:600;font-size:30px;line-height:1.15;color:#2f1d10;text-shadow:none;letter-spacing:0}',
+                    '.bolia-dt-artist{margin:0 0 12px;color:#b4552f;font-size:15px;font-weight:500}',
+                    '.bolia-dt-desc{margin:0 0 16px;font-size:14.5px;line-height:1.65;color:#5a4232;white-space:pre-line}',
+                    '.bolia-dt-actions{display:flex;gap:10px;flex-wrap:wrap}',
+                    '.bolia-dt-actions:empty{display:none}',
+                    '.bolia-dt-actions [hidden]{display:none}',
+                    '.bolia-btn-outline-danger{background:transparent;color:#9c2f14;border-color:rgba(156,47,20,.35)}',
+                    '.bolia-dt-more{margin:34px 4px 16px;text-align:center;font-family:"Cormorant Garamond",Georgia,serif;font-size:25px;font-weight:600;color:#2f1d10;text-shadow:none;letter-spacing:0}',
+                    '.bolia-dt-alone .bolia-dt-more{display:none}',
+                    '@media (min-width:900px){',
+                    ' .bolia-dt-scroll{padding:calc(env(safe-area-inset-top,0px) + 76px) 24px 56px}',
+                    ' .bolia-dt-card{display:flex;align-items:stretch}',
+                    ' .bolia-dt-media{flex:1 1 60%;min-width:0}',
+                    ' .bolia-dt-img{max-height:82vh}',
+                    ' .bolia-dt-info{flex:0 0 360px;box-sizing:border-box;padding:40px 36px;display:flex;flex-direction:column;justify-content:center}',
+                    ' .bolia-dt-title{font-size:36px}',
+                    ' .bolia-dt-btn{top:calc(env(safe-area-inset-top,0px) + 18px)}',
+                    ' .bolia-dt-back{left:24px}',
+                    ' .bolia-dt-close{right:24px}',
+                    '}'
+                ].join('\n');
+                document.head.appendChild(s);
             }
+
+            function dtScroller() { return $('boliaDtScroll'); }
+            function dtTop() { return dt.stack[dt.stack.length - 1] || null; }
+            function dtOpen() { var b = $('boliaLightbox'); return !!(b && !b.hidden); }
+
+            function dtBuild(it) {
+                var e = { item: it, items: [], seen: {}, cols: [], colH: [], colCount: 0,
+                          offset: 0, hasMore: true, loading: false, scroll: 0 };
+                e.seen[it.id] = true;
+                var sec = document.createElement('section');
+                sec.className = 'bolia-dt-page';
+
+                var card = document.createElement('article');
+                card.className = 'bolia-dt-card';
+                var media = document.createElement('div');
+                media.className = 'bolia-dt-media';
+                var img = document.createElement('img');
+                img.className = 'bolia-dt-img';
+                img.alt = it.title || 'Œuvre de la Galerie BOLIA';
+                img.decoding = 'async';
+                if (+it.width > 0 && +it.height > 0) { img.width = +it.width; img.height = +it.height; }
+                img.onerror = function () { media.classList.add('is-broken'); };   // photo introuvable : cadre neutre
+                // La vignette du mur (déjà chargée) s'affiche tout de suite, puis la version nette la remplace
+                img.src = thumb(it.image_url, 600);
+                var net = thumb(it.image_url, 1600);
+                if (net !== img.src) {
+                    var hi = new Image();
+                    hi.onload = function () { media.classList.remove('is-broken'); img.src = net; };
+                    hi.src = net;
+                }
+                media.appendChild(img);
+                card.appendChild(media);
+
+                var info = document.createElement('div');
+                info.className = 'bolia-dt-info';
+                var h = document.createElement('h2');
+                h.className = 'bolia-dt-title';
+                h.textContent = it.title || 'Sans titre';
+                info.appendChild(h);
+                if (it.artist_name) {
+                    var ar = document.createElement('p');
+                    ar.className = 'bolia-dt-artist';
+                    ar.textContent = 'par ' + it.artist_name;
+                    info.appendChild(ar);
+                }
+                if (it.description) {
+                    var de = document.createElement('p');
+                    de.className = 'bolia-dt-desc';
+                    de.textContent = it.description;
+                    info.appendChild(de);
+                }
+                var actions = document.createElement('div');
+                actions.className = 'bolia-dt-actions';
+                if (it.artwork_id && isTrue(it.disponible)) {
+                    var voir = document.createElement('button');
+                    voir.type = 'button';
+                    voir.className = 'bolia-btn bolia-btn-primary bolia-dt-voir';
+                    voir.textContent = 'Voir l\'œuvre en galerie';
+                    voir.onclick = function () {
+                        window.boliaCloseLightbox();
+                        if (typeof viewProductDetailFromAPI === 'function') viewProductDetailFromAPI(it.artwork_id);
+                    };
+                    actions.appendChild(voir);
+                }
+                if (isAdmin()) {
+                    var rm = document.createElement('button');
+                    rm.type = 'button';
+                    rm.className = 'bolia-btn bolia-btn-outline-danger bolia-dt-remove';
+                    rm.textContent = 'Retirer de BOLIA';
+                    rm.onclick = function () { boliaRemove(it.id); };
+                    actions.appendChild(rm);
+                }
+                info.appendChild(actions);
+                card.appendChild(info);
+                sec.appendChild(card);
+
+                var more = document.createElement('h3');
+                more.className = 'bolia-dt-more';
+                more.textContent = 'Plus d\'œuvres à découvrir';
+                e.grid = document.createElement('div');
+                e.grid.className = 'bolia-grid bolia-dt-grid';
+                e.status = document.createElement('div');
+                e.status.className = 'bolia-status';
+                e.sentinel = document.createElement('div');
+                e.sentinel.style.height = '1px';
+                sec.appendChild(more);
+                sec.appendChild(e.grid);
+                sec.appendChild(e.status);
+                sec.appendChild(e.sentinel);
+                e.el = sec;
+                return e;
+            }
+
+            // Colonnes de la suite : hauteur estimée d'après la forme des images (fonctionne même page masquée)
+            function dtColumns(e) {
+                var sc = dtScroller();
+                e.colCount = columnsFor((sc && sc.clientWidth - 24) || window.innerWidth);
+                e.grid.innerHTML = '';
+                e.cols = []; e.colH = [];
+                for (var i = 0; i < e.colCount; i++) {
+                    var c = document.createElement('div');
+                    c.className = 'bolia-col';
+                    e.grid.appendChild(c);
+                    e.cols.push(c); e.colH.push(0);
+                }
+                e.items.forEach(function (x) { dtPlace(e, x); });
+            }
+            function dtPlace(e, it) {
+                var pin = makePin(it, { remove: false, open: function (x) { openDetail(x, true); } });
+                var k = 0;
+                for (var i = 1; i < e.colH.length; i++) if (e.colH[i] < e.colH[k]) k = i;
+                if (!e.cols[k]) return;
+                e.cols[k].appendChild(pin);
+                e.colH[k] += ratio(it.width, it.height) + ((it.title || it.artist_name) ? 0.28 : 0.06);
+            }
+
+            async function dtLoadMore(e) {
+                if (e.loading || !e.hasMore) return;
+                e.loading = true;
+                e.status.innerHTML = '<span class="bolia-spinner" aria-label="Chargement"></span>';
+                try {
+                    var r = await fetch(API + '?related=' + encodeURIComponent(e.item.id) + '&limit=' + PAGE_SIZE + '&offset=' + e.offset, { cache: 'no-store' });
+                    var d = await r.json();
+                    if (!d.success) throw new Error(d.error || 'erreur');
+                    var list = Array.isArray(d.items) ? d.items : [];
+                    e.offset += list.length;
+                    e.hasMore = !!d.hasMore && list.length > 0;
+                    list.forEach(function (x) {
+                        if (e.seen[x.id]) return;
+                        e.seen[x.id] = true;
+                        e.items.push(x);
+                        dtPlace(e, x);
+                    });
+                    e.status.textContent = (!e.hasMore && e.items.length > 12) ? 'Vous avez tout vu ✨' : '';
+                    e.el.classList.toggle('bolia-dt-alone', !e.items.length && !e.hasMore);
+                } catch (err) {
+                    e.status.innerHTML = 'Impossible de charger la suite pour le moment. ';
+                    var again = document.createElement('button');
+                    again.type = 'button';
+                    again.className = 'bolia-btn bolia-btn-primary';
+                    again.textContent = 'Réessayer';
+                    again.onclick = function () { dtLoadMore(e); };
+                    e.status.appendChild(again);
+                    e.loading = false;
+                    return;
+                }
+                e.loading = false;
+                // L'écran n'est pas encore rempli : on charge la suite tout de suite
+                if (e.hasMore) requestAnimationFrame(function () { dtCheck(e); });
+            }
+            function dtCheck(e) {
+                var sc = dtScroller();
+                if (!e || !sc || dtTop() !== e || !dtOpen()) return;
+                if (e.sentinel.getBoundingClientRect().top < sc.getBoundingClientRect().bottom + 900) dtLoadMore(e);
+            }
+
+            function dtUpdateBar() {
+                var close = $('boliaDtClose');
+                if (close) close.hidden = dt.stack.length < 2;
+            }
+            function dtClear() {
+                dt.stack.forEach(function (e) { e.el.remove(); });
+                dt.stack = [];
+            }
+
+            /** Ouvre une œuvre en grand. fromRelated : ouverte depuis la suite d'une autre œuvre (retour possible). */
+            function openDetail(it, fromRelated) {
+                var box = $('boliaLightbox'), sc = dtScroller();
+                if (!box || !sc || !it) return;
+                dtInjectStyle();
+                var top = dtTop();
+                if (!fromRelated || box.hidden) dtClear();
+                else if (top) { top.scroll = sc.scrollTop; top.el.hidden = true; }
+
+                if (box.hidden) {
+                    box.hidden = false;
+                    document.body.style.overflow = 'hidden';
+                    void box.offsetWidth;
+                    box.classList.add('is-open');
+                }
+                var e = dtBuild(it);
+                dt.stack.push(e);
+                if (dt.stack.length > DT_MAX) dt.stack.shift().el.remove();
+                sc.appendChild(e.el);
+                dtColumns(e);
+                sc.scrollTop = 0;
+                dtUpdateBar();
+                dtLoadMore(e);
+            }
+
+            /** Retour : l'œuvre précédente (à la même hauteur), ou fermeture s'il n'y en a pas. */
+            window.boliaDetailBack = function () {
+                if (dt.stack.length <= 1) { window.boliaCloseLightbox(); return; }
+                dt.stack.pop().el.remove();
+                var e = dtTop(), sc = dtScroller();
+                e.el.hidden = false;
+                var sw = (sc && sc.clientWidth - 24) || window.innerWidth;
+                if (columnsFor(sw) !== e.colCount) dtColumns(e);
+                if (sc) sc.scrollTop = e.scroll || 0;
+                dtUpdateBar();
+                requestAnimationFrame(function () { dtCheck(e); });
+            };
             window.boliaCloseLightbox = function () {
-                $('boliaLightbox').hidden = true;
-                $('boliaLbImg').removeAttribute('src');
-                st.current = -1;
+                var box = $('boliaLightbox');
+                if (!box) return;
+                box.hidden = true;
+                box.classList.remove('is-open');
+                dtClear();
                 if ($('boliaAdminModal').hidden) document.body.style.overflow = '';
             };
-            function fillLightbox() {
-                var it = st.items[st.current];
-                if (!it) return;
-                var img = $('boliaLbImg');
-                img.src = thumb(it.image_url, 1600);
-                img.alt = it.title || 'Œuvre de la Galerie BOLIA';
-                $('boliaLbTitle').textContent = it.title || 'Sans titre';
-                $('boliaLbArtist').textContent = it.artist_name ? 'par ' + it.artist_name : '';
-                $('boliaLbDesc').textContent = it.description || '';
-
-                var voir = $('boliaLbVoir');
-                voir.hidden = !(it.artwork_id && isTrue(it.disponible));
-                voir.onclick = function () {
-                    window.boliaCloseLightbox();
-                    if (typeof viewProductDetailFromAPI === 'function') viewProductDetailFromAPI(it.artwork_id);
-                };
-                var rm = $('boliaLbRemove');
-                rm.hidden = !isAdmin();
-                rm.onclick = function () { boliaRemove(it.id); };
-
-                document.querySelector('.bolia-lb-prev').disabled = st.current <= 0;
-                document.querySelector('.bolia-lb-next').disabled = st.current >= st.items.length - 1 && !st.hasMore;
-
-                var next = st.items[st.current + 1];
-                if (next) (new Image()).src = thumb(next.image_url, 1600);
-                if (st.current >= st.items.length - 3) loadMore();
-            }
-            window.boliaStep = async function (delta) {
-                var n = st.current + delta;
-                if (n < 0 || st.current < 0) return;
-                if (n >= st.items.length) {
-                    if (!st.hasMore) return;
-                    await loadMore();
-                    if (n >= st.items.length) return;
+            // Œuvre retirée de la vitrine : elle disparaît aussi de la vue détaillée
+            function dtForget(id) {
+                if (!dtOpen()) return;
+                var wasTop = dtTop();
+                dt.stack = dt.stack.filter(function (e) {
+                    if (String(e.item.id) !== String(id)) return true;
+                    e.el.remove();
+                    return false;
+                });
+                if (!dt.stack.length) { window.boliaCloseLightbox(); return; }
+                dt.stack.forEach(function (e) {
+                    var k = e.items.findIndex(function (x) { return String(x.id) === String(id); });
+                    if (k >= 0) { e.items.splice(k, 1); e.offset = Math.max(0, e.offset - 1); dtColumns(e); }
+                });
+                var top = dtTop();
+                if (top !== wasTop) {
+                    top.el.hidden = false;
+                    var sc = dtScroller();
+                    if (sc) sc.scrollTop = top.scroll || 0;
                 }
-                st.current = n;
-                fillLightbox();
-            };
+                dtUpdateBar();
+            }
 
             document.addEventListener('keydown', function (e) {
-                var lb = $('boliaLightbox'), modal = $('boliaAdminModal');
+                var modal = $('boliaAdminModal');
                 if (modal && !modal.hidden && e.key === 'Escape') { window.boliaCloseAdmin(); return; }
-                if (!lb || lb.hidden) return;
-                if (e.key === 'Escape') window.boliaCloseLightbox();
-                else if (e.key === 'ArrowLeft') window.boliaStep(-1);
-                else if (e.key === 'ArrowRight') window.boliaStep(1);
+                if (dtOpen() && e.key === 'Escape') window.boliaDetailBack();
             });
             function boliaInitDom() {
-                var lb = $('boliaLightbox');
-                if (!lb) return;
-                lb.addEventListener('click', function (e) {
-                    if (e.target === lb || e.target.classList.contains('bolia-lb-figure')) window.boliaCloseLightbox();
-                });
-                // Glisser du doigt pour passer d'une œuvre à l'autre
-                var x0 = null, y0 = null;
-                lb.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
-                lb.addEventListener('touchend', function (e) {
-                    if (x0 === null) return;
-                    var dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
-                    x0 = null;
-                    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) window.boliaStep(dx < 0 ? 1 : -1);
+                var sc = dtScroller();
+                if (sc) sc.addEventListener('scroll', function () {
+                    if (dt.ticking) return;
+                    dt.ticking = true;
+                    requestAnimationFrame(function () { dt.ticking = false; dtCheck(dtTop()); });
                 }, { passive: true });
                 var modal = $('boliaAdminModal');
                 if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) window.boliaCloseAdmin(); });
@@ -15173,10 +15409,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     buildColumns();
                     updateCount();
                     $('boliaEmpty').hidden = st.items.length > 0;
-                    if (!$('boliaLightbox').hidden) {
-                        if (!st.items.length) window.boliaCloseLightbox();
-                        else { st.current = Math.min(st.current, st.items.length - 1); fillLightbox(); }
-                    }
+                    dtForget(id);
                     toast('Œuvre retirée de la Galerie BOLIA');
                 } catch (e) {
                     toast('❌ ' + e.message);
@@ -15193,6 +15426,17 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 $('boliaAdminModal').hidden = true;
                 if ($('boliaLightbox').hidden) document.body.style.overflow = '';
                 if (st.dirty && pageActive()) { reset(); window.scrollTo(0, 0); }
+            };
+            // Fin de session : les outils d'administration disparaissent tout de suite de l'écran
+            // (barre d'ajout, croix sur les images, bouton « Retirer »), sans recharger les images.
+            window.boliaRefreshRights = function () {
+                if (isAdmin()) return;
+                var modal = $('boliaAdminModal');
+                if (modal && !modal.hidden) window.boliaCloseAdmin();
+                var bar = $('boliaAdminBar'); if (bar) bar.hidden = true;
+                document.querySelectorAll('#boliaLightbox .bolia-dt-remove').forEach(function (b) { b.remove(); });
+                document.querySelectorAll('#boliaGrid .bolia-pin-remove').forEach(function (b) { b.remove(); });
+                st.adminView = false;
             };
             window.boliaAdminTab = function (tab) {
                 document.querySelectorAll('.bolia-tab').forEach(function (b) { b.classList.toggle('active', b.dataset.boliaTab === tab); });

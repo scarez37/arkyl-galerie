@@ -11861,7 +11861,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             if (tryClose($('arkylInstallGuide'), () => window.ArkylInstall.closeGuide())) return true;
             if (tryClose($('arkylMessageDetail'), () => window.ArkylMessages.closeDetail())) return true;
             if (tryClose(shown($('boliaAdminModal')), () => boliaCloseAdmin())) return true;
-            if (tryClose(shown($('boliaLightbox')), () => boliaDetailBack())) return true;   // œuvre précédente, ou fermeture
+            if (tryClose(shown($('boliaLightbox')) && !$('boliaLightbox').classList.contains('is-closing'), () => boliaDetailBack())) return true;   // œuvre précédente, ou fermeture
             if (tryClose($('arkylNewsLightbox'), () => closeNewsLightbox())) return true;
             if (tryClose(shown($('imageLightboxOverlay')), () => closeImageLightbox())) return true;
             if (tryClose(shown($('contactModal')), () => closeContactModal())) return true;
@@ -14991,12 +14991,12 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     pin.appendChild(rm);
                 }
 
-                pin.onclick = function () { opts.open(it); };
+                pin.onclick = function () { opts.open(it, box); };
                 return pin;
             }
 
             function placePin(it) {
-                var pin = makePin(it, { remove: st.adminView, open: function (x) { openDetail(x, false); } });
+                var pin = makePin(it, { remove: st.adminView, open: function (x, from) { openDetail(x, false, from); } });
                 // Dans la colonne la plus courte : l'ordre reste stable quand la suite arrive
                 var target = st.cols[0];
                 for (var i = 1; i < st.cols.length; i++) {
@@ -15099,7 +15099,8 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 var s = document.createElement('style');
                 s.id = 'arkylBoliaDtStyle';
                 s.textContent = [
-                    '.bolia-detail{position:fixed;inset:0;z-index:10050;background:#fbf7f1;color:#2f1d10;font-family:"Inter","Helvetica Neue",Arial,sans-serif;opacity:0;transition:opacity .25s ease;--bolia-ink:#2f1d10;--bolia-muted:#8a6a52;--bolia-accent:#b4552f}',
+                    '.bolia-detail{position:fixed;inset:0;z-index:10050;background:#fbf7f1;color:#2f1d10;font-family:"Inter","Helvetica Neue",Arial,sans-serif;opacity:0;transition:opacity .32s ease;--bolia-ink:#2f1d10;--bolia-muted:#8a6a52;--bolia-accent:#b4552f}',
+                    '.bolia-detail.is-closing{pointer-events:none}',
                     '.bolia-detail.is-open{opacity:1}',
                     '.bolia-detail[hidden]{display:none}',
                     '.bolia-dt-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;padding:calc(env(safe-area-inset-top,0px) + 68px) 12px calc(env(safe-area-inset-bottom,0px) + 48px)}',
@@ -15128,6 +15129,20 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     '.bolia-btn-outline-danger{background:transparent;color:#9c2f14;border-color:rgba(156,47,20,.35)}',
                     '.bolia-dt-more{margin:34px 4px 16px;text-align:center;font-family:"Cormorant Garamond",Georgia,serif;font-size:25px;font-weight:600;color:#2f1d10;text-shadow:none;letter-spacing:0}',
                     '.bolia-dt-alone .bolia-dt-more{display:none}',
+                    /* Ouverture « chic » : la photo s'envole de sa place jusqu'à sa position en grand, puis le reste apparaît */
+                    '.bolia-fly{position:fixed;z-index:10065;margin:0;max-width:none;max-height:none;object-fit:cover;pointer-events:none;background:#efe5d8;will-change:left,top,width,height}',
+                    '.bolia-dt-page.dt-fly{animation:none}',
+                    '.bolia-dt-page.dt-return{animation:boliaDtFade .3s ease both}',
+                    '@keyframes boliaDtFade{from{opacity:0}to{opacity:1}}',
+                    '.bolia-dt-card{transition:background-color .45s ease,box-shadow .6s ease}',
+                    '.bolia-dt-media{transition:background-color .45s ease}',
+                    '.bolia-dt-info,.bolia-dt-more,.bolia-dt-grid{transition:opacity .55s ease,transform .65s cubic-bezier(.2,.85,.25,1)}',
+                    '.bolia-dt-more{transition-delay:.08s}',
+                    '.bolia-dt-grid{transition-delay:.16s}',
+                    '.dt-entering .bolia-dt-card{background-color:transparent;box-shadow:none}',
+                    '.dt-entering .bolia-dt-media{background-color:transparent}',
+                    '.dt-entering .bolia-dt-img{visibility:hidden}',
+                    '.dt-entering .bolia-dt-info,.dt-entering .bolia-dt-more,.dt-entering .bolia-dt-grid{opacity:0;transform:translateY(22px)}',
                     '@media (min-width:900px){',
                     ' .bolia-dt-scroll{padding:calc(env(safe-area-inset-top,0px) + 76px) 24px 56px}',
                     ' .bolia-dt-card{display:flex;align-items:stretch}',
@@ -15147,7 +15162,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             function dtTop() { return dt.stack[dt.stack.length - 1] || null; }
             function dtOpen() { var b = $('boliaLightbox'); return !!(b && !b.hidden); }
 
-            function dtBuild(it) {
+            function dtBuild(it, fromImg) {
                 var e = { item: it, items: [], seen: {}, cols: [], colH: [], colCount: 0,
                           offset: 0, hasMore: true, loading: false, scroll: 0 };
                 e.seen[it.id] = true;
@@ -15162,7 +15177,9 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 img.className = 'bolia-dt-img';
                 img.alt = it.title || 'Œuvre de la Galerie BOLIA';
                 img.decoding = 'async';
-                if (+it.width > 0 && +it.height > 0) { img.width = +it.width; img.height = +it.height; }
+                var iw = +it.width, ih = +it.height;
+                if (!(iw > 0 && ih > 0) && fromImg && fromImg.naturalWidth) { iw = fromImg.naturalWidth; ih = fromImg.naturalHeight; }
+                if (iw > 0 && ih > 0) { img.width = iw; img.height = ih; }
                 img.onerror = function () { media.classList.add('is-broken'); };   // photo introuvable : cadre neutre
                 // La vignette du mur (déjà chargée) s'affiche tout de suite, puis la version nette la remplace
                 img.src = thumb(it.image_url, 600);
@@ -15201,7 +15218,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     voir.className = 'bolia-btn bolia-btn-primary bolia-dt-voir';
                     voir.textContent = 'Voir l\'œuvre en galerie';
                     voir.onclick = function () {
-                        window.boliaCloseLightbox();
+                        window.boliaCloseLightbox(true);
                         if (typeof viewProductDetailFromAPI === 'function') viewProductDetailFromAPI(it.artwork_id);
                     };
                     actions.appendChild(voir);
@@ -15250,7 +15267,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 e.items.forEach(function (x) { dtPlace(e, x); });
             }
             function dtPlace(e, it) {
-                var pin = makePin(it, { remove: false, open: function (x) { openDetail(x, true); } });
+                var pin = makePin(it, { remove: false, open: function (x, from) { openDetail(x, true, from); } });
                 var k = 0;
                 for (var i = 1; i < e.colH.length; i++) if (e.colH[i] < e.colH[k]) k = i;
                 if (!e.cols[k]) return;
@@ -15307,22 +15324,160 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 dt.stack = [];
             }
 
-            /** Ouvre une œuvre en grand. fromRelated : ouverte depuis la suite d'une autre œuvre (retour possible). */
-            function openDetail(it, fromRelated) {
+            // ── Animation : la photo touchée s'envole de sa place jusqu'à sa position en grand ──
+            // Au retour, elle regagne sa place dans le mur. Rien de tout cela si le téléphone
+            // demande moins d'animations (réglage d'accessibilité).
+            var DT_OPEN_MS = 640, DT_BACK_MS = 480;
+            var DT_EASE_OPEN = 'cubic-bezier(.5, 0, .15, 1)';   // départ en douceur (la photo se soulève), arrivée posée
+            var DT_EASE_BACK = 'cubic-bezier(.4, 0, .2, 1)';
+            dt.flying = [];
+            dt.closeTimer = null;
+
+            function dtReduceMotion() {
+                return !Element.prototype.animate ||
+                    !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            }
+            function dtVisible(r) {
+                return !!r && r.width > 4 && r.height > 4 && r.bottom > 0 && r.right > 0 &&
+                    r.top < window.innerHeight && r.left < window.innerWidth;
+            }
+            // Coins arrondis de la photo une fois en place : ceux de la carte là où elle en touche les bords
+            function dtTargetRadius(img) {
+                var card = img.closest('.bolia-dt-card');
+                if (!card) return '0px';
+                var rr = parseFloat(getComputedStyle(card).borderTopLeftRadius) || 0;
+                var a = img.getBoundingClientRect(), c = card.getBoundingClientRect();
+                var L = Math.abs(a.left - c.left) < 2, R = Math.abs(a.right - c.right) < 2;
+                var T = Math.abs(a.top - c.top) < 2, B = Math.abs(a.bottom - c.bottom) < 2;
+                return [T && L, T && R, B && R, B && L].map(function (on) { return (on ? rr : 0) + 'px'; }).join(' ');
+            }
+            function dtRadiusOf(el) { return getComputedStyle(el).borderTopLeftRadius || '16px'; }
+            function dtClone(src, rect, radius) {
+                var c = document.createElement('img');
+                c.className = 'bolia-fly';
+                c.alt = '';
+                c.setAttribute('aria-hidden', 'true');
+                c.src = src;
+                c.style.left = rect.left + 'px';
+                c.style.top = rect.top + 'px';
+                c.style.width = rect.width + 'px';
+                c.style.height = rect.height + 'px';
+                c.style.borderRadius = radius;
+                c.style.boxShadow = '0 6px 18px rgba(40, 20, 8, .14)';
+                document.body.appendChild(c);
+                return c;
+            }
+            function dtFlyTo(c, rect, radius, ms, shadowEnd, easing) {
+                return new Promise(function (resolve) {
+                    var done = false;
+                    var fin = function () { if (!done) { done = true; resolve(); } };
+                    try {
+                        var an = c.animate([
+                            { left: c.style.left, top: c.style.top, width: c.style.width, height: c.style.height,
+                              borderRadius: c.style.borderRadius, boxShadow: c.style.boxShadow },
+                            { boxShadow: '0 30px 70px rgba(40, 20, 8, .30)', offset: 0.55 },   // la photo « se soulève »
+                            { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px', height: rect.height + 'px',
+                              borderRadius: radius, boxShadow: shadowEnd }
+                        ], { duration: ms, easing: easing || DT_EASE_OPEN, fill: 'forwards' });
+                        an.onfinish = fin;
+                        an.oncancel = fin;
+                    } catch (err) { fin(); }
+                    setTimeout(fin, ms + 300);
+                });
+            }
+            function dtFadeOut(c) {
+                try { c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); } catch (err) { /* ignoré */ }
+                setTimeout(function () { c.remove(); }, 240);
+            }
+            function dtStopFly() {
+                dt.flying.forEach(function (f) {
+                    f.clone.remove();
+                    if (f.origin) f.origin.style.visibility = '';
+                });
+                dt.flying = [];
+            }
+            function dtImgReady(img) {
+                return new Promise(function (resolve) {
+                    if (img.complete) return resolve(img.naturalWidth > 0);
+                    var t = setTimeout(function () { resolve(img.naturalWidth > 0); }, 400);
+                    img.addEventListener('load', function () { clearTimeout(t); resolve(true); }, { once: true });
+                    img.addEventListener('error', function () { clearTimeout(t); resolve(false); }, { once: true });
+                });
+            }
+
+            // Ouverture : la copie part de la vignette, la page arrive en douceur, puis la vraie photo prend le relais
+            async function dtEnter(e, clone, origin) {
+                var f = { clone: clone, origin: origin };
+                dt.flying.push(f);
+                var img = e.el.querySelector('.bolia-dt-img');
+                var ok = await dtImgReady(img);
+                if (ok && clone.isConnected && e.el.isConnected && !e.el.hidden) {
+                    var b = img.getBoundingClientRect();
+                    if (b.width > 4) await dtFlyTo(clone, b, dtTargetRadius(img), DT_OPEN_MS, '0 10px 40px rgba(60, 30, 10, .10)', DT_EASE_OPEN);
+                }
+                e.el.classList.remove('dt-entering');
+                if (origin) origin.style.visibility = '';
+                dt.flying = dt.flying.filter(function (x) { return x !== f; });
+                if (!clone.isConnected) return;
+                if (ok) requestAnimationFrame(function () { clone.remove(); });
+                else dtFadeOut(clone);
+            }
+
+            // Retour : la photo affichée en grand regagne sa vignette (si les deux sont à l'écran)
+            function dtFlyHome(img, origin) {
+                if (dtReduceMotion() || !img || !img.naturalWidth || !origin || !origin.isConnected) return false;
+                var a = img.getBoundingClientRect(), b = origin.getBoundingClientRect();
+                if (!dtVisible(a) || !dtVisible(b)) return false;
+                var c = dtClone(img.currentSrc || img.src, a, dtTargetRadius(img));
+                c.style.boxShadow = '0 10px 40px rgba(60, 30, 10, .10)';
+                img.style.visibility = 'hidden';
+                origin.style.visibility = 'hidden';
+                var f = { clone: c, origin: origin };
+                dt.flying.push(f);
+                dtFlyTo(c, b, dtRadiusOf(origin), DT_BACK_MS, '0 0 0 rgba(0, 0, 0, 0)', DT_EASE_BACK).then(function () {
+                    if (!c.isConnected) return;
+                    origin.style.visibility = '';
+                    dt.flying = dt.flying.filter(function (x) { return x !== f; });
+                    requestAnimationFrame(function () { c.remove(); });
+                });
+                return true;
+            }
+
+            /**
+             * Ouvre une œuvre en grand. fromRelated : ouverte depuis la suite d'une autre œuvre (retour possible).
+             * from : la vignette touchée, point de départ de l'animation.
+             */
+            function openDetail(it, fromRelated, from) {
                 var box = $('boliaLightbox'), sc = dtScroller();
                 if (!box || !sc || !it) return;
                 dtInjectStyle();
+                dtStopFly();
+                dtFinishClose();
+                if (box.hidden) document.body.style.overflow = 'hidden';   // avant la mesure (la barre de défilement disparaît)
+
+                // Point de départ : mesuré avant que l'écran change
+                var fromImg = from && from.querySelector('img');
+                var clone = null;
+                if (from && fromImg && fromImg.naturalWidth && !dtReduceMotion()) {
+                    var r = from.getBoundingClientRect();
+                    if (dtVisible(r)) {
+                        clone = dtClone(fromImg.currentSrc || fromImg.src, r, dtRadiusOf(from));
+                        from.style.visibility = 'hidden';   // la vignette « se soulève » du mur
+                    }
+                }
+
                 var top = dtTop();
                 if (!fromRelated || box.hidden) dtClear();
                 else if (top) { top.scroll = sc.scrollTop; top.el.hidden = true; }
 
                 if (box.hidden) {
                     box.hidden = false;
-                    document.body.style.overflow = 'hidden';
                     void box.offsetWidth;
                     box.classList.add('is-open');
                 }
-                var e = dtBuild(it);
+                var e = dtBuild(it, fromImg);
+                e.origin = from || null;
+                if (clone) e.el.classList.add('dt-fly', 'dt-entering');
                 dt.stack.push(e);
                 if (dt.stack.length > DT_MAX) dt.stack.shift().el.remove();
                 sc.appendChild(e.el);
@@ -15330,27 +15485,73 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 sc.scrollTop = 0;
                 dtUpdateBar();
                 dtLoadMore(e);
+                if (clone) dtEnter(e, clone, from);
             }
 
             /** Retour : l'œuvre précédente (à la même hauteur), ou fermeture s'il n'y en a pas. */
             window.boliaDetailBack = function () {
                 if (dt.stack.length <= 1) { window.boliaCloseLightbox(); return; }
-                dt.stack.pop().el.remove();
+                dtStopFly();
+                var gone = dt.stack.pop();
                 var e = dtTop(), sc = dtScroller();
+                // Mesures de la photo qui s'en va, avant de la retirer
+                var img = gone.el.querySelector('.bolia-dt-img');
+                var ghost = null;
+                if (img && img.naturalWidth && !dtReduceMotion()) {
+                    var a = img.getBoundingClientRect();
+                    if (dtVisible(a)) ghost = { rect: a, src: img.currentSrc || img.src, radius: dtTargetRadius(img) };
+                }
+                gone.el.remove();
+                e.el.classList.remove('dt-fly', 'dt-return');
+                void e.el.offsetWidth;
+                e.el.classList.add('dt-return');
                 e.el.hidden = false;
                 var sw = (sc && sc.clientWidth - 24) || window.innerWidth;
                 if (columnsFor(sw) !== e.colCount) dtColumns(e);
                 if (sc) sc.scrollTop = e.scroll || 0;
                 dtUpdateBar();
+                // La photo regagne sa vignette dans la suite de l'œuvre précédente
+                var origin = gone.origin;
+                if (ghost && origin && origin.isConnected) {
+                    var b = origin.getBoundingClientRect();
+                    if (dtVisible(b)) {
+                        var c = dtClone(ghost.src, ghost.rect, ghost.radius);
+                        c.style.boxShadow = '0 10px 40px rgba(60, 30, 10, .10)';
+                        origin.style.visibility = 'hidden';
+                        var f = { clone: c, origin: origin };
+                        dt.flying.push(f);
+                        dtFlyTo(c, b, dtRadiusOf(origin), DT_BACK_MS, '0 0 0 rgba(0, 0, 0, 0)', DT_EASE_BACK).then(function () {
+                            if (!c.isConnected) return;
+                            origin.style.visibility = '';
+                            dt.flying = dt.flying.filter(function (x) { return x !== f; });
+                            requestAnimationFrame(function () { c.remove(); });
+                        });
+                    }
+                }
                 requestAnimationFrame(function () { dtCheck(e); });
             };
-            window.boliaCloseLightbox = function () {
+
+            function dtFinishClose() {
                 var box = $('boliaLightbox');
-                if (!box) return;
+                if (dt.closeTimer) { clearTimeout(dt.closeTimer); dt.closeTimer = null; }
+                if (!box || !box.classList.contains('is-closing')) return;
                 box.hidden = true;
-                box.classList.remove('is-open');
+                box.classList.remove('is-closing');
                 dtClear();
+            }
+            /** Ferme la vue détaillée. instant : sans animation (ex. passage à la fiche de l'œuvre). */
+            window.boliaCloseLightbox = function (instant) {
+                var box = $('boliaLightbox');
+                if (!box || box.hidden) return;
+                if (box.classList.contains('is-closing') && instant !== true) return;
+                dtStopFly();
                 if ($('boliaAdminModal').hidden) document.body.style.overflow = '';
+                var top = dtTop();
+                if (instant !== true && top && dt.stack.length === 1) dtFlyHome(top.el.querySelector('.bolia-dt-img'), top.origin);
+                box.classList.add('is-closing');
+                box.classList.remove('is-open');
+                if (instant === true) { dtFinishClose(); return; }
+                dt.closeTimer = setTimeout(dtFinishClose, 340);
             };
             // Œuvre retirée de la vitrine : elle disparaît aussi de la vue détaillée
             function dtForget(id) {

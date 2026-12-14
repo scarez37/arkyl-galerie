@@ -3931,7 +3931,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 </div>
                 <div class="product-info">
                     <div class="product-title">${escapeHtml(product.title)}</div>
-                    <div class="product-artist" onclick="viewArtistDetail(event, '${escapeJsAttr(artistName)}')">par ${escapeHtml(artistName)}</div>
+                    <div class="product-artist">${arkylArtistChip(artistName)}</div>
                     <div class="product-footer">
                         <div class="product-price">${formatPrice(product.price)}</div>
                         <button class="add-cart-btn" onclick="addToCart(event, ${product.id})">+ Panier</button>
@@ -7835,6 +7835,56 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
 
         // ==================== ARTIST DETAIL ====================
         // Load artists data from storage or use defaults
+        /**
+         * Nom de l'artiste sur une carte : une pastille bien visible qui ouvre son profil
+         * (le simple « par X » en petit ne se voyait pas comme un bouton).
+         */
+        function arkylArtistChip(artistName) {
+            _arkylArtistUiStyle();
+            const name = String(artistName || 'Artiste inconnu');
+            const initiale = (Array.from(name.trim())[0] || '?').toUpperCase();
+            return `<button type="button" class="artist-chip" onclick="viewArtistDetail(event, '${escapeJsAttr(name)}')" aria-label="Voir le profil de ${escapeHtml(name)}">`
+                + `<span class="artist-chip-ico" aria-hidden="true">${escapeHtml(initiale)}</span>`
+                + `<span class="artist-chip-name">${escapeHtml(name)}</span>`
+                + `<svg class="artist-chip-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+        }
+
+        /** Styles du nom d'artiste cliquable et du profil (injectés : style.css peut être en cache). */
+        function _arkylArtistUiStyle() {
+            if (document.getElementById('arkylArtistUiStyle')) return;
+            const st = document.createElement('style');
+            st.id = 'arkylArtistUiStyle';
+            st.textContent = [
+                '.product-artist{opacity:1!important;font-size:inherit!important;margin:3px 0 7px!important;cursor:default!important;min-width:0;}',
+                '.artist-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;padding:3px 9px 3px 3px;',
+                'border-radius:999px;border:1px solid rgba(242,194,92,.55);background:rgba(36,22,14,.28);color:#fff;',
+                'font:600 11.5px/1.2 Poppins,"Helvetica Neue",Arial,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent;',
+                'transition:background .2s,border-color .2s,transform .15s;}',
+                '.artist-chip:hover{background:rgba(36,22,14,.45);border-color:#f2c25c;}',
+                '.artist-chip:active{transform:scale(.96);}',
+                '.artist-chip-ico{flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;',
+                'background:linear-gradient(135deg,#f6d27a,#d4a055);color:#3a2210;font-size:11px;font-weight:800;}',
+                '.artist-chip-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+                '.artist-chip-go{flex:0 0 auto;width:12px;height:12px;color:#f2c25c;}',
+                '.jm-artist{opacity:1!important;}',
+                '.jm-artist-go{display:inline-flex;align-items:center;padding:4px 12px;border-radius:999px;border:1px solid rgba(242,194,92,.6);',
+                'background:rgba(36,22,14,.28);color:#f2c25c;font-size:13px;font-weight:700;white-space:nowrap;}',
+                '.jm-artist:hover{text-decoration:none!important;}',
+                '.jm-artist:hover .jm-artist-go{background:rgba(36,22,14,.45);}',
+                '.follow-artist-btn{min-width:190px;padding:13px 28px!important;border-radius:999px!important;border:none!important;',
+                'background:linear-gradient(135deg,#f6d27a,#d4a055)!important;color:#2e1a0c!important;',
+                'font:800 16px/1 Poppins,"Helvetica Neue",Arial,sans-serif!important;letter-spacing:.02em;',
+                'box-shadow:0 6px 20px rgba(90,40,10,.3)!important;cursor:pointer;transition:transform .15s,box-shadow .2s;}',
+                '.follow-artist-btn:active{transform:scale(.96);}',
+                '.follow-artist-btn[data-following]{background:rgba(255,255,255,.14)!important;color:#fff!important;',
+                'border:2px solid rgba(255,255,255,.65)!important;box-shadow:none!important;}',
+                '.follow-hint{max-width:420px;margin:12px auto 0;font-size:13px;line-height:1.5;opacity:.85;text-align:center;}',
+                '.artist-stats{grid-template-columns:repeat(2,1fr)!important;gap:14px!important;}',
+                '@media (max-width:480px){.artist-stat{padding:16px 10px!important;}.artist-stat-value{font-size:28px!important;}}'
+            ].join('');
+            document.head.appendChild(st);
+        }
+
         async function viewArtistDetail(event, artistName) {
             if (event) event.stopPropagation();
             if (!artistName || artistName === 'Artiste inconnu') return;
@@ -7956,6 +8006,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                        <p style="opacity:0.7;">Cet artiste n'a pas encore publié d'œuvres.</p>
                    </div>`;
 
+            _arkylArtistUiStyle();
             container.innerHTML = `
                 <div class="artist-detail">
                     <div class="artist-detail-header">
@@ -7968,6 +8019,9 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                             </button>` : ''}
                             ${isOwnProfile ? `<button class="btn-edit-artist-profile" onclick="openArtistEditModal()">✏️ Modifier mon profil</button>` : ''}
                         </div>
+                        ${isOwnProfile
+                            ? `<p class="follow-hint">👥 Les visiteurs voient ici un bouton « Suivre ». Vos abonnés reçoivent une notification à chaque nouvelle œuvre que vous publiez.</p>`
+                            : `<p class="follow-hint" id="followHint-${artistName.replace(/\s+/g, '-')}">${_arkylFollowHint(isFollowingArtist(artistName))}</p>`}
                     </div>
 
                     <div class="artist-stats">
@@ -7979,10 +8033,6 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                             <div class="artist-stat-value" data-followers-of="${escapeHtml(artistName)}">…</div>
                             <div class="artist-stat-label">Abonnés</div>
                         </div>
-                        <div class="artist-stat">
-                            <div class="artist-stat-value">${artist ? (artist.rating || '—') : '—'} ${artist && artist.rating ? '⭐' : ''}</div>
-                            <div class="artist-stat-label">Note</div>
-                        </div>
                     </div>
 
                     ${artist && artist.bio ? `
@@ -7992,7 +8042,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     </div>` : ''}
 
                     <div class="artist-artworks-section">
-                        <h2 class="section-heading">🎨 Œuvres de ${escapeHtml(artistName)} (${artistWorks.length})</h2>
+                        <h2 class="section-heading">🎨 ${isOwnProfile ? 'Mes œuvres disponibles' : 'Œuvres disponibles'} (${artistWorks.length})</h2>
                         ${worksHTML}
                     </div>
                 </div>
@@ -8034,8 +8084,17 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             return d;
         }
 
+        /** Texte sous le bouton « Suivre » du profil d'un artiste. */
+        function _arkylFollowHint(following) {
+            return following
+                ? '🔔 Vous recevrez une notification à chaque nouvelle œuvre de cet artiste.'
+                : '🔔 Suivez cet artiste : vous recevrez une notification à chaque nouvelle œuvre.';
+        }
+
         /** Met à jour le bouton « Suivre » et le compteur d'abonnés affichés pour cet artiste. */
         function setFollowUI(artistName, following, followers) {
+            const hint = document.getElementById('followHint-' + artistName.replace(/\s+/g, '-'));
+            if (hint) hint.textContent = _arkylFollowHint(following);
             const btn = document.getElementById('followBtn-' + artistName.replace(/\s+/g, '-'));
             if (btn) {
                 btn.disabled = false;
@@ -8088,7 +8147,14 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
         }
 
         async function followArtist(artistName) {
-            if (!currentUser) { showToast('🔐 Connectez-vous pour suivre un artiste'); return; }
+            if (!currentUser) {
+                showToast('🔐 Connectez-vous pour suivre un artiste');
+                setTimeout(() => {
+                    const googleBtn = document.getElementById('googleLoginBtn');
+                    if (googleBtn) googleBtn.click();
+                }, 800);
+                return;
+            }
             const btn = document.getElementById('followBtn-' + artistName.replace(/\s+/g, '-'));
             if (btn) { btn.disabled = true; btn.style.transform = 'scale(0.95)'; btn.innerHTML = '⏳ Abonnement...'; }
             let d;
@@ -9832,7 +9898,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                             </div>
                             <div class="product-info">
                                 <div class="product-title">${escapeHtml(product.title)}</div>
-                                <div class="product-artist" onclick="viewArtistDetail(event, '${escapeJsAttr(artistName)}')">par ${escapeHtml(artistName)}</div>
+                                <div class="product-artist">${arkylArtistChip(artistName)}</div>
                                 <div class="product-footer">
                                     <div class="product-price">${formatPrice(product.price)}</div>
                                     <button class="add-cart-btn" onclick="addToCart(event, ${product.id})">+ Panier</button>
@@ -13400,6 +13466,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             const description = product.description || 'Aucune description disponible.';
             
             const container = document.getElementById('productDetailContainer');
+            _arkylArtistUiStyle();
             // Prix en gras et lisible (même règle que style.css, appliquée ici aussi
             // pour les navigateurs qui gardent l'ancien style.css en cache)
             if (!document.getElementById('arkylPriceStyle')) {
@@ -13454,6 +13521,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                         <div class="jm-artist" onclick="viewArtistDetail(event, '${escapeJsAttr(artistName)}')">
                             👨‍🎨 <span>${escapeHtml(artistName)}</span>
                             ${artistCountryText ? `<span class="jm-country">${artistCountryText}</span>` : ''}
+                            <span class="jm-artist-go">Voir le profil ›</span>
                         </div>
 
                         <div class="jm-price">${formatPrice(price)}</div>
@@ -13682,7 +13750,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     </div>
                     <div class="product-info">
                         <div class="product-title">${escapeHtml(title)}</div>
-                        <div class="product-artist" onclick="viewArtistDetail(event,'${escapeJsAttr(artistName)}')">par ${escapeHtml(artistName)}</div>
+                        <div class="product-artist">${arkylArtistChip(artistName)}</div>
                         <div class="product-footer">
                             <div class="product-price">${Number(price).toLocaleString('fr-FR')} FCFA</div>
                             ${btnHTML}

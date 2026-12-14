@@ -1,0 +1,51 @@
+# Réveil quotidien du site et de la base de données
+#
+# Supabase (offre gratuite) met le projet en pause après 7 jours sans activité, et le
+# serveur Render (offre gratuite) s'endort après 15 minutes sans visite. Une fois par jour,
+# ce réveil ouvre la page de diagnostic du site, qui interroge la base de données :
+# la base reste active et on est prévenu si quelque chose ne va pas.
+#
+# Si la base ne répond pas, ce réveil échoue et GitHub envoie un e-mail au propriétaire
+# du dépôt. On peut aussi le lancer à la main : onglet « Actions » → « Réveil du site » → « Run workflow ».
+
+name: Réveil du site
+
+on:
+  schedule:
+    - cron: '17 6 * * *'   # tous les jours à 6 h 17 (heure d'Abidjan / UTC)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  reveil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Réveiller le serveur et interroger la base de données
+        env:
+          SITE: https://arkyl.site
+        run: |
+          set -u
+          # Le serveur peut mettre jusqu'à une minute à se réveiller : plusieurs essais espacés
+          for essai in 1 2 3 4 5 6; do
+            code=$(curl -s -o sante.json -w '%{http_code}' --max-time 90 "$SITE/api_sante.php") || true
+            if [ "$code" = "200" ] && grep -q '"etat": "ok"' sante.json; then
+              echo "✅ Base de données jointe (essai $essai)"
+              grep -E '"(oeuvres|commit|date)"' sante.json || true
+              exit 0
+            fi
+            if ! grep -q '"base_de_donnees"' sante.json 2>/dev/null; then
+              # Serveur pas encore mis à jour (pas de page de diagnostic) : la galerie interroge aussi la base
+              code=$(curl -s -o galerie.json -w '%{http_code}' --max-time 90 "$SITE/api_galerie_publique.php?limit=1&offset=0") || true
+              if [ "$code" = "200" ] && grep -q '"success":true' galerie.json; then
+                echo "✅ Base de données jointe via la galerie (essai $essai)"
+                exit 0
+              fi
+            fi
+            echo "⏳ Essai $essai : réponse $code, nouvel essai dans 30 s"
+            sleep 30
+          done
+          echo "❌ La base de données ne répond pas. Diagnostic :"
+          cat sante.json 2>/dev/null || true
+          exit 1

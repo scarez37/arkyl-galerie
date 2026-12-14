@@ -1,0 +1,39 @@
+# Garder le serveur Render éveillé pendant la journée
+#
+# Le serveur Render (offre gratuite) s'endort après 15 minutes sans visite, et le
+# visiteur suivant attend environ une minute. Ce réveil frappe à sa porte toutes les
+# 5 minutes, de 7 h à 23 h (heure d'Abidjan / UTC), pour qu'il reste prêt.
+#
+# Pourquoi pas la nuit : l'offre gratuite donne 750 heures de serveur par mois. Éveillé
+# jour et nuit, il en consommerait 744 ; au-delà de 750, Render coupe tous les services
+# gratuits jusqu'au mois suivant. De 7 h à 23 h, c'est environ 500 heures.
+#
+# Ce réveil ne signale jamais d'échec (pas d'e-mail toutes les 5 minutes) : c'est le
+# réveil quotidien (reveil.yml) qui prévient si la base de données ne répond pas.
+# GitHub peut retarder ces lancements quand ses serveurs sont chargés : le serveur
+# peut donc encore s'endormir de temps en temps.
+
+name: Garder le serveur éveillé
+
+on:
+  schedule:
+    - cron: '*/5 7-22 * * *'   # toutes les 5 minutes, de 7 h à 22 h 55 (UTC = heure d'Abidjan)
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  eveil:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Frapper à la porte du serveur
+        env:
+          SERVEUR: https://arkyl-galerie.onrender.com/
+        run: |
+          # Requête légère : le serveur répond par un simple renvoi vers arkyl.site,
+          # sans ouvrir la base de données.
+          debut=$(date +%s)
+          code=$(curl -s -o /dev/null -I -w '%{http_code}' --max-time 100 "$SERVEUR") || true
+          echo "Réponse $code en $(( $(date +%s) - debut )) s"
+          exit 0

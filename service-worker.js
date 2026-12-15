@@ -1,4 +1,4 @@
-const CACHE_NAME = 'arkyl-v16';
+const CACHE_NAME = 'arkyl-v17';
 // Logo de l'application : pour le changer sur les téléphones où ARKYL est déjà installée,
 // donner un NOUVEAU NOM aux fichiers d'icône (icon-192-v3.png…) et le mettre dans manifest.json.
 // Chrome relit le manifest (au plus une fois par jour, à l'ouverture de l'appli) et propose
@@ -28,6 +28,7 @@ const NETWORK_FIRST = [
   '/index.html',
   '/manifest.json',   // toujours la version en ligne : Chrome y voit tout de suite un nouveau logo
   '/app.js',
+  '/style.css',       // les corrections d'affichage arrivent sans attendre un changement de CACHE_NAME
   '/api-client.js',
   '/pwa-install.js',
   '/arkyl-favoris-panier-db.js'

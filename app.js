@@ -1117,8 +1117,11 @@ function safeUrl(value) {
             // ils s'affichaient chez chaque nouveau visiteur sans que personne ne les ait envoyés.
             // On les retire aussi des téléphones qui les avaient déjà enregistrés.
             const _demoNotifs = { 1: 'Bienvenue!', 2: 'Promotion', 3: 'Nouvel artiste' };
+            // Ni les messages que la personne se créait elle-même en ajoutant au panier, en aimant une œuvre,
+            // en suivant un artiste ou en modifiant son profil : ils encombraient la cloche.
+            const _autoNotifs = ['Favori ajouté', 'Panier mis à jour', 'Nouvel abonnement', 'Désabonnement', 'Profil modifié'];
             const _storedNotifs = safeStorage.get('arkyl_notifications', []);
-            window.notifications = (Array.isArray(_storedNotifs) ? _storedNotifs : []).filter(n => !(n && _demoNotifs[n.id] === n.title));
+            window.notifications = (Array.isArray(_storedNotifs) ? _storedNotifs : []).filter(n => !(n && (_demoNotifs[n.id] === n.title || _autoNotifs.includes(n.title))));
             if (Array.isArray(_storedNotifs) && window.notifications.length !== _storedNotifs.length) safeStorage.set('arkyl_notifications', window.notifications);
         }
         var notifications = window.notifications;
@@ -3758,18 +3761,11 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                         safeStorage.set('arkyl_favorites', favorites);
                         updateBadges();
                     }
-                    showToast(result.message || (adding ? '❤️ Ajouté aux favoris' : '🤍 Retiré des favoris'));
-                    if (adding) {
-                        const product = getProducts().find(p => p.id === productId);
-                        if (product) addNotification('Favori ajouté', `"${product.title}" ajouté aux favoris`);
-                    }
-                } else {
-                    showToast(adding ? '❤️ Ajouté aux favoris' : '🤍 Retiré des favoris');
+                    // Pas de bandeau ni de message dans la cloche : le cœur animé et le compteur suffisent
                 }
             } catch (error) {
-                // API down → on garde le state local, toast discret
+                // API indisponible → on garde l'état local, sans message
                 console.warn('API favoris indisponible, état local conservé');
-                showToast(adding ? '❤️ Ajouté aux favoris' : '🤍 Retiré des favoris');
             }
 
             // Refresh UI APRÈS l'animation (délai 400ms pour qu'on la voie)
@@ -3875,8 +3871,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                     btn.classList.add('cart-added');
                     spawnCartParticles(btn);
                     setTimeout(() => btn.classList.remove('cart-added'), 700);
-                    showToast(result.message || `✅ "${product?.title || 'Œuvre'}" ajouté au panier`);
-                    if (product) addNotification('Panier mis à jour', `"${product.title}" ajouté au panier`);
+                    // Pas de bandeau ni de message dans la cloche : le ✓, les particules et le compteur suffisent
                 } else {
                     showToast('❌ ' + (result.message || "Impossible d'ajouter au panier"));
                 }
@@ -4736,7 +4731,7 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                         <div class="cart-item-artist" style="opacity:0.5;">par ${escapeHtml(item.artist || item.artist_name) || 'Artiste ARKYL'}</div>
                         <div style="font-size:12px;color:#f87171;font-weight:600;margin:6px 0;">⚠️ Cette œuvre a déjà été achetée par quelqu'un d'autre</div>
                         <div class="cart-item-actions">
-                            <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)" style="background:rgba(239,68,68,0.15);border-color:rgba(239,68,68,0.4);color:#f87171;">
+                            <button class="cart-remove-btn" id="remove-btn-${item.id}" onclick="confirmRemoveFromCart('${item.id}', this)">
                                 🗑️ Retirer du panier
                             </button>
                         </div>
@@ -8255,7 +8250,6 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             saveFollowedArtists(followed);
             setFollowUI(artistName, true, d.followers);
             showToast(`✅ Vous suivez ${artistName} : vous serez prévenu(e) de ses nouvelles œuvres.`);
-            addNotification('Nouvel abonnement', `Vous suivez maintenant ${artistName}`);
             // Pour être prévenu même l'application fermée : proposer les notifications sur ce téléphone
             if (window.ArkylPush && window.ArkylPush.state() === 'default') window.ArkylPush.suggest();
         }
@@ -8278,7 +8272,6 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
             saveFollowedArtists(getFollowedArtists().filter(a => a.name !== artistName));
             setFollowUI(artistName, false, d.followers);
             showToast(`❌ Vous ne suivez plus ${artistName}`);
-            addNotification('Désabonnement', `Vous ne suivez plus ${artistName}`);
             window._allCards = null;
             window._currentPage = 0;
             const currentPage = document.querySelector('.page.active');
@@ -12357,9 +12350,6 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
                 hydrateProfile(true);
                 closeArtistEditModal();
                 showToast('✅ Profil mis à jour avec succès !');
-                if (typeof addNotification === 'function') {
-                    addNotification('Profil modifié', 'Vos informations ont été mises à jour avec succès.');
-                }
             } catch (error) {
                 console.error('❌ Profil non enregistré :', error);
                 // La fenêtre reste ouverte : rien n'est perdu, l'artiste peut réessayer

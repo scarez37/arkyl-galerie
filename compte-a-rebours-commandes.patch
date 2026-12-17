@@ -1,0 +1,97 @@
+From 88d9e7ad370cf04fdba1218b0b1e2e2071bff5c1 Mon Sep 17 00:00:00 2001
+From: Claude <claude@anthropic.com>
+Date: Thu, 17 Dec 2026 15:01:05 +0000
+Subject: [PATCH] =?UTF-8?q?=F0=9F=94=92=20Commandes=20ferm=C3=A9es=20jusqu?=
+ =?UTF-8?q?'au=2020=20d=C3=A9cembre=2023h59=20:=20compte=20=C3=A0=20rebour?=
+ =?UTF-8?q?s=20sur=20le=20bouton=20+=20blocage=20serveur?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ api_stripe_checkout.php | 10 ++++++++++
+ app.js                  | 36 ++++++++++++++++++++++++++++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/api_stripe_checkout.php b/api_stripe_checkout.php
+index 46ba9f7..f0b0b3e 100644
+--- a/api_stripe_checkout.php
++++ b/api_stripe_checkout.php
+@@ -17,6 +17,16 @@ require_once __DIR__ . '/db_config.php';
+ 
+ arkylRequireAuth();   // identité d'abord : aucun paiement sans compte connecté
+ 
++// 🔒 Commandes fermées pour tout le monde jusqu'au 20 décembre 2026 à 23h59 (heure d'Abidjan = UTC).
++// Variable ORDERS_OPEN_AT (ex. 2026-12-21T00:00:00Z) pour changer la date ; 0 = commandes ouvertes.
++$ouvertureEnv = getenv('ORDERS_OPEN_AT');
++$ouvertureCommandes = ($ouvertureEnv !== false && $ouvertureEnv !== '')
++    ? (is_numeric($ouvertureEnv) ? (int) $ouvertureEnv : (int) strtotime($ouvertureEnv))
++    : strtotime('2026-12-21T00:00:00Z');
++if ($ouvertureCommandes > 0 && time() < $ouvertureCommandes) {
++    arkylJsonError(403, 'Les commandes ouvrent le 21 décembre à 00h00. Merci de votre patience !');
++}
++
+ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
+     require_once __DIR__ . '/vendor/autoload.php';
+ } else {
+diff --git a/app.js b/app.js
+index affedc7..d06d688 100644
+--- a/app.js
++++ b/app.js
+@@ -4804,10 +4804,42 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
+                 </div>`;
+         }
+ 
++        // ==================== OUVERTURE DES COMMANDES ====================
++        // Commandes fermées pour tout le monde jusqu'au 20 décembre 2026 à 23h59 (heure d'Abidjan = UTC).
++        // Le serveur applique la même règle (api_stripe_checkout.php) : cette date n'est qu'un affichage.
++        const COMMANDES_OUVERTURE = Date.UTC(2026, 11, 21, 0, 0, 0);
++
++        function _commandesRestant() {
++            return COMMANDES_OUVERTURE - Date.now();
++        }
++
++        function _commandesCompteARebours() {
++            const t = Math.max(0, Math.floor(_commandesRestant() / 1000));
++            const j = Math.floor(t / 86400);
++            const h = String(Math.floor((t % 86400) / 3600)).padStart(2, '0');
++            const m = String(Math.floor((t % 3600) / 60)).padStart(2, '0');
++            const sec = String(t % 60).padStart(2, '0');
++            return (j > 0 ? j + ' j ' : '') + h + ':' + m + ':' + sec;
++        }
++
++        // Met à jour le bouton chaque seconde ; à l'échéance, réaffiche le bouton normal.
++        setInterval(function () {
++            const btn = document.getElementById('checkout-btn');
++            if (!btn || btn.dataset.ferme !== '1') return;
++            if (_commandesRestant() <= 0) { _rafraichirResume(); return; }
++            btn.innerHTML = '🔒 COMMANDES OUVERTES DANS ' + _commandesCompteARebours();
++        }, 1000);
++
+         function _htmlResumeBas(groupe, soldIds) {
+             const sousTotal = _sousTotal(groupe, soldIds);
+             const etat = _livEtat(groupe);
+             const vendus = groupe.items.some(i => soldIds.has(String(i.id || i.artwork_id)));
++            if (_commandesRestant() > 0) {
++                return `
++                <button id="checkout-btn" class="checkout-btn" data-ferme="1" disabled style="opacity:0.85;cursor:not-allowed;">🔒 COMMANDES OUVERTES DANS ${_commandesCompteARebours()}</button>
++                <div style="text-align:center;font-size:13px;opacity:0.8;margin-top:10px;">Les commandes ouvrent le 21 décembre à 00h00. Vous pouvez déjà préparer votre panier.</div>
++                <div class="security-badge">🔒 Paiement sécurisé — Tiers de Confiance ARKYL</div>`;
++            }
+             return `
+                 <button id="checkout-btn" class="checkout-btn" onclick="validerPaiementStripe()" ${vendus ? 'disabled style="opacity:0.4;cursor:not-allowed;"' : ''}>COMMANDER CE PANIER — ${formatPrice(sousTotal + etat.cout)}</button>
+                 ${vendus ? `<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.4);border-radius:12px;padding:12px 16px;margin-top:10px;font-size:13px;color:#f87171;font-weight:600;text-align:center;">⚠️ Retirez les œuvres déjà vendues pour pouvoir commander</div>` : ''}
+@@ -5436,6 +5468,10 @@ html.arkyl-occupe,html.arkyl-occupe *{cursor:progress;}
+         async function validerPaiementStripe() {
+             const btn = document.getElementById('checkout-btn');
+             if (!btn) return;
++            if (_commandesRestant() > 0) {
++                showToast('🔒 Les commandes ouvrent le 21 décembre à 00h00');
++                return;
++            }
+             const groupe = _panierCourant();
+             if (!groupe) {
+                 showToast('⚠️ Votre panier est vide');
+-- 
+2.43.0
+

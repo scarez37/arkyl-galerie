@@ -17,6 +17,16 @@ require_once __DIR__ . '/db_config.php';
 
 arkylRequireAuth();   // identité d'abord : aucun paiement sans compte connecté
 
+// 🔒 Commandes fermées pour tout le monde jusqu'au 20 décembre 2026 à 23h59 (heure d'Abidjan = UTC).
+// Variable ORDERS_OPEN_AT (ex. 2026-12-21T00:00:00Z) pour changer la date ; 0 = commandes ouvertes.
+$ouvertureEnv = getenv('ORDERS_OPEN_AT');
+$ouvertureCommandes = ($ouvertureEnv !== false && $ouvertureEnv !== '')
+    ? (is_numeric($ouvertureEnv) ? (int) $ouvertureEnv : (int) strtotime($ouvertureEnv))
+    : strtotime('2026-12-21T00:00:00Z');
+if ($ouvertureCommandes > 0 && time() < $ouvertureCommandes) {
+    arkylJsonError(403, 'Les commandes ouvrent le 21 décembre à 00h00. Merci de votre patience !');
+}
+
 if (file_exists(__DIR__ . '/vendor/autoload.php')) {
     require_once __DIR__ . '/vendor/autoload.php';
 } else {
